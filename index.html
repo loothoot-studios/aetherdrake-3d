@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#0d1526" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="description" content="AETHERDRAKE: Islas del Éter — Gestión de islas flotantes, crianza genética y combate 3v3 de dragones." />
+  <title>AETHERDRAKE — Islas del Éter</title>
+  <link rel="icon" href="data:," />
+
+  <!--
+    Contrato Técnico Obligatorio:
+    - HTML5 + ES Modules nativos
+    - Three.js r128 (WebGL1)
+    - Cero filtros de desenfoque CSS
+  -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <link rel="stylesheet" href="./css/base.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <!-- Capa 0: Canvas WebGL1 (Three.js r128) -->
+    <canvas id="game-canvas" aria-label="Archipiélago 3D de AETHERDRAKE"></canvas>
+
+    <!-- Capa 1: Indicadores 2D flotantes proyectados sobre edificios (translate3d) -->
+    <div id="floating-indicators-layer" aria-hidden="true"></div>
+
+    <!-- Capa 2: HUD persistente (Recursos, Selector de Islas, Dock táctil) -->
+    <div id="hud-root"></div>
+
+    <!-- Capa 3: Modales contextuales (Construir, Cría, Incubadora, Dragón, Combate, Códice) -->
+    <div id="modal-root" role="dialog" aria-modal="true" hidden></div>
+
+    <!-- Capa 4: Notificaciones Toast livianas -->
+    <div id="toast-root" aria-live="polite"></div>
+
+    <!-- Pantalla inicial -->
+    <section id="splash-screen" aria-label="Estado de inicialización">
+      <div class="splash-card">
+        <span class="splash-badge">FASE 1 · ISLA ALBA</span>
+        <h1 class="splash-title">AETHERDRAKE</h1>
+        <p class="splash-subtitle">Islas del Éter · Motor WebGL1 r128</p>
+        <p id="boot-status" class="splash-status">Verificando entorno ES Modules y WebGL1…</p>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
