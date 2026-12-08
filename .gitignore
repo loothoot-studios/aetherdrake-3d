@@ -1,0 +1,22 @@
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Runtime / Temp / Dotfiles in home workspace
+.android/
+.gradle/
+.bash_logout
+.bashrc
+.profile
+.gemini/
+.cache/
+.local/
+.pyenv/
+.config/
+node_modules/
+*.log
+tmp/
