@@ -1323,3 +1323,634 @@ button:focus-visible {
     padding: 10px 12px;
   }
 }
+
+/* ==========================================================================
+   Fase 2: Dock 5 Botones, Crianza, Incubadora, Inspector y Libro de Dragones
+   (Superficies planas, bordes nítidos, cero desenfoque)
+   ========================================================================== */
+
+.btn--compact {
+  min-height: 44px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+}
+
+.btn--feed-hold {
+  min-height: 48px;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Dock inferior responsive de 5 botones */
+.hud-action-dock.hud-action-dock--5,
+.hud-action-dock:has(> .hud-dock-btn:nth-child(4)) {
+  width: min(100%, 540px);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+}
+
+.hud-action-dock.hud-action-dock--5 .hud-dock-btn,
+.hud-action-dock:has(> .hud-dock-btn:nth-child(4)) .hud-dock-btn {
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px 4px;
+  gap: 2px;
+}
+
+.hud-action-dock.hud-action-dock--5 .hud-dock-icon,
+.hud-action-dock:has(> .hud-dock-btn:nth-child(4)) .hud-dock-icon {
+  font-size: 1rem;
+}
+
+.hud-action-dock.hud-action-dock--5 .hud-dock-label,
+.hud-action-dock:has(> .hud-dock-btn:nth-child(4)) .hud-dock-label {
+  font-size: 0.68rem;
+  letter-spacing: -0.01em;
+}
+
+.hud-action-dock.hud-action-dock--5 .hud-dock-badge,
+.hud-action-dock:has(> .hud-dock-btn:nth-child(4)) .hud-dock-badge {
+  top: -6px;
+  right: 2px;
+  padding: 1px 5px;
+  font-size: 0.62rem;
+}
+
+/* Crianza: Selectores de progenitores, cría activa y resultados */
+.breed-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.breed-slot-card {
+  min-height: 72px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  text-align: left;
+  min-width: 0;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.breed-slot-card:active {
+  transform: scale(0.98);
+}
+
+.breed-slot-card.is-active {
+  background-color: #1b2f52;
+  border: 2px solid var(--border-accent);
+}
+
+.breed-slot-label {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.breed-slot-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.breed-slot-name {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.breed-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.breed-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-right: 2px;
+}
+
+.breed-dragon-option {
+  min-height: 44px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.breed-dragon-option:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.breed-dragon-option:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.breed-dragon-option.is-selected-a {
+  border: 2px solid var(--border-accent);
+  background-color: #192b4c;
+}
+
+.breed-dragon-option.is-selected-b {
+  border: 2px solid var(--accent-gems);
+  background-color: #142a40;
+}
+
+.breed-dragon-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.breed-dragon-option-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.breed-status-tag {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background-color: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.breed-status-tag.is-slot-a {
+  background-color: #1b3563;
+  border-color: var(--border-accent);
+  color: #dbeafe;
+}
+
+.breed-status-tag.is-slot-b {
+  background-color: #12293d;
+  border-color: var(--accent-gems);
+  color: #cffafe;
+}
+
+.breed-status-tag.is-blocked {
+  background-color: var(--status-invalid-bg);
+  border-color: var(--status-invalid);
+  color: #fca5a5;
+}
+
+.breed-job-parents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.breed-job-parent-box {
+  padding: 9px;
+  border-radius: 10px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.breed-job-parent-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.breed-job-plus {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--accent-gold);
+}
+
+.breed-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.breed-result-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.breed-result-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.breed-result-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.breed-result-prob {
+  font-size: 0.92rem;
+  font-weight: 900;
+  color: var(--accent-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Incubadora y Tarjetas de Huevo */
+.hatchery-header-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.egg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.egg-card.is-ready {
+  border: 2px solid var(--status-valid);
+  background-color: #132823;
+}
+
+.egg-card--empty {
+  border-style: dashed;
+  background-color: rgba(22, 35, 59, 0.68);
+}
+
+.egg-status-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.egg-status-pill.is-ready {
+  background-color: var(--status-valid-bg);
+  border-color: var(--status-valid);
+  color: #86efac;
+}
+
+.egg-habitat-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Inspector de Dragón: Stats, Etapa y Barra de 4 Segmentos */
+.dragon-hero-card {
+  gap: 10px;
+}
+
+.dragon-stage-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.dragon-stage-badge.is-baby {
+  border-color: var(--accent-food);
+  color: #bbf7d0;
+  background-color: var(--accent-food-bg);
+}
+
+.dragon-stage-badge.is-juvenile {
+  border-color: var(--accent-gems);
+  color: #bae6fd;
+  background-color: var(--accent-gems-bg);
+}
+
+.dragon-stage-badge.is-adult {
+  border-color: var(--accent-gold);
+  color: #fef08a;
+  background-color: var(--accent-gold-bg);
+}
+
+.dragon-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dragon-stat-tile {
+  padding: 8px 6px;
+  border-radius: 10px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-top-width: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.dragon-stat-tile.is-hp {
+  border-top-color: #22c55e;
+}
+
+.dragon-stat-tile.is-atk {
+  border-top-color: #ef4444;
+}
+
+.dragon-stat-tile.is-def {
+  border-top-color: #38bdf8;
+}
+
+.dragon-stat-tile.is-spd {
+  border-top-color: #fbbf24;
+}
+
+.feed-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feed-segments {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.feed-segment {
+  height: 12px;
+  border-radius: 6px;
+  background-color: var(--surface-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.feed-segment.is-filled {
+  background-color: var(--accent-food);
+  border-color: #86efac;
+}
+
+.feed-milestone-note {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.feed-actions-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.dragon-location-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Libro de Dragones (Códice + Filtros + Grilla) */
+.codex-progress-card {
+  gap: 8px;
+}
+
+.filter-group-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.filter-chips-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.filter-chips-row::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-chip {
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.filter-chip:active {
+  transform: scale(0.96);
+}
+
+.filter-chip.is-active {
+  background-color: #1b3563;
+  border-width: 2px;
+  border-color: var(--border-accent);
+  color: var(--text-primary);
+}
+
+.codex-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.codex-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+
+.codex-card--locked {
+  background-color: #10192c;
+  border-color: #243554;
+}
+
+.codex-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.codex-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.codex-card-name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.codex-card-name-wrap .catalog-item-title {
+  overflow-wrap: break-word;
+}
+
+.codex-silhouette {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background-color: #090f1d;
+  border: 1px dashed #334155;
+  color: #475569;
+  font-size: 1.05rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.codex-status-tag {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background-color: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.codex-status-tag.is-claimed {
+  background-color: var(--accent-food-bg);
+  border-color: #216e43;
+  color: #86efac;
+}
+
+.codex-empty-wrap {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Ajustes móviles 360px-390px y landscape para componentes Fase 2 */
+@media (max-width: 400px) {
+  .hud-action-dock.hud-action-dock--5,
+  .hud-action-dock:has(> .hud-dock-btn:nth-child(4)) {
+    gap: 4px;
+    padding: 5px;
+  }
+
+  .hud-action-dock.hud-action-dock--5 .hud-dock-btn,
+  .hud-action-dock:has(> .hud-dock-btn:nth-child(4)) .hud-dock-btn {
+    padding: 5px 2px;
+  }
+
+  .hud-action-dock.hud-action-dock--5 .hud-dock-label,
+  .hud-action-dock:has(> .hud-dock-btn:nth-child(4)) .hud-dock-label {
+    font-size: 0.64rem;
+  }
+
+  .feed-actions-row {
+    grid-template-columns: 1fr;
+  }
+
+  .codex-grid {
+    gap: 6px;
+  }
+
+  .codex-card {
+    padding: 8px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  .hud-action-dock.hud-action-dock--5,
+  .hud-action-dock:has(> .hud-dock-btn:nth-child(4)) {
+    width: min(100%, 560px);
+  }
+
+  .hud-action-dock.hud-action-dock--5 .hud-dock-btn,
+  .hud-action-dock:has(> .hud-dock-btn:nth-child(4)) .hud-dock-btn {
+    flex-direction: row;
+    gap: 4px;
+    padding: 5px 6px;
+  }
+}
+

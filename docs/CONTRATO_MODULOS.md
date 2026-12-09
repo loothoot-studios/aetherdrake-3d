@@ -221,10 +221,10 @@ Para que múltiples agentes trabajen en paralelo sin pisar archivos ajenos:
 | Capa / Ruta | Archivo | Fase | Estado | Dependencias Permitidas |
 | :--- | :--- | :---: | :---: | :--- |
 | **Docs** | `docs/PLAN_MAESTRO.md` | 0 | `CONGELADO` | — |
-| **Docs** | `docs/CONTRATO_MODULOS.md` | 0 | `CONGELADO` | — |
+| **Docs** | `docs/CONTRATO_MODULOS.md` | 0–2 | `CONGELADO` | — |
 | **Base** | `index.html` | 0–1 | `CONGELADO` | `css/base.css`, `js/main.js`, importmap Three.js r128 |
-| **Base** | `css/base.css` | 0–1 | `CONGELADO` | Ninguna (regla cero blur/backdrop-filter) |
-| **Base** | `js/main.js` | 1 | `CONGELADO` | Ensamblaje de todas las capas |
+| **Base** | `css/base.css` | 0–2 | `CONGELADO` | Ninguna (regla cero blur/backdrop-filter) |
+| **Base** | `js/main.js` | 1–2 | `CONGELADO` | Ensamblaje de todas las capas |
 | **`js/data/`** | `js/data/elements.js` | 1 | `CONGELADO` | Ninguna |
 | **`js/data/`** | `js/data/rarities.js` | 1 | `CONGELADO` | Ninguna |
 | **`js/data/`** | `js/data/dragons.js` | 1 | `CONGELADO` | `elements.js`, `rarities.js` |
@@ -232,32 +232,31 @@ Para que múltiples agentes trabajen en paralelo sin pisar archivos ajenos:
 | **`js/data/`** | `js/data/islands.js` | 1 | `CONGELADO` | `buildings.js` |
 | **`js/data/`** | `js/data/progression.js` | 1 | `CONGELADO` | `elements.js`, `rarities.js`, `islands.js` |
 | **`js/core/`** | `js/core/EventBus.js` | 1 | `CONGELADO` | Ninguna |
-| **`js/core/`** | `js/core/StateStore.js` | 1 | `CONGELADO` | `js/data/*`, `EventBus.js` |
-| **`js/core/`** | `js/core/TimeManager.js` | 1 | `CONGELADO` | `js/data/*`, `EventBus.js`, `StateStore.js` |
+| **`js/core/`** | `js/core/StateStore.js` | 1–2 | `CONGELADO` | `js/data/*`, `EventBus.js` |
+| **`js/core/`** | `js/core/TimeManager.js` | 1–2 | `CONGELADO` | `js/data/*`, `EventBus.js`, `StateStore.js` |
 | **`js/core/`** | `js/core/SaveManager.js` | 1 | `CONGELADO` | `EventBus.js`, `StateStore.js`, `TimeManager.js` |
 | **`js/core/`** | `js/core/EconomyEngine.js` | 1–2 | `CONGELADO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `TimeManager.js` |
 | **`js/core/`** | `js/core/IslandEngine.js` | 1–2 | `CONGELADO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `TimeManager.js`, `EconomyEngine.js` |
-| **`js/core/`** | `js/core/DragonEngine.js` | 3 | `ABIERTO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `EconomyEngine.js` |
-| **`js/core/`** | `js/core/BreedingEngine.js` | 4 | `ABIERTO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `TimeManager.js`, `DragonEngine.js`, `EconomyEngine.js` |
+| **`js/core/`** | `js/core/DragonEngine.js` | 2 | `CONGELADO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `EconomyEngine.js` |
+| **`js/core/`** | `js/core/BreedingEngine.js` | 2 | `CONGELADO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `TimeManager.js`, `DragonEngine.js`, `EconomyEngine.js` |
 | **`js/core/`** | `js/core/CombatEngine.js` | 5 | `ABIERTO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `TimeManager.js`, `DragonEngine.js`, `EconomyEngine.js` |
 | **`js/render/`** | `js/render/AssetPool.js` | 1 | `CONGELADO` | `three` |
 | **`js/render/`** | `js/render/SceneManager.js` | 1 | `CONGELADO` | `three`, `EventBus.js`, `AssetPool.js` |
 | **`js/render/`** | `js/render/CameraController.js` | 1 | `CONGELADO` | `three`, `EventBus.js` |
-| **`js/render/`** | `js/render/IslandRenderer.js` | 1 | `CONGELADO` | `three`, `js/data/*`, `EventBus.js`, `AssetPool.js` |
+| **`js/render/`** | `js/render/IslandRenderer.js` | 1–2 | `CONGELADO` | `three`, `js/data/*`, `EventBus.js`, `AssetPool.js` |
 | **`js/render/`** | `js/render/BuildingRenderer.js` | 1–2 | `CONGELADO` | `three`, `js/data/*`, `EventBus.js`, `AssetPool.js` |
-| **`js/render/`** | `js/render/DragonMeshFactory.js` | 3 | `ABIERTO` | `three`, `js/data/*`, `AssetPool.js` |
-| **`js/render/`** | `js/render/DragonAnimator.js` | 3 | `ABIERTO` | `three`, `js/data/*`, `EventBus.js`, `DragonMeshFactory.js` |
-| **`js/render/`** | `js/render/CombatSceneRenderer.js` | 5 | `ABIERTO` | `three`, `EventBus.js`, `AssetPool.js`, `DragonMeshFactory.js`, `VFXPool.js` |
+| **`js/render/`** | `js/render/DragonRenderer.js` | 2 | `CONGELADO` | `three`, `js/data/*`, `AssetPool.js`, `IslandRenderer.js`, `BuildingRenderer.js` |
+| **`js/render/`** | `js/render/CombatSceneRenderer.js` | 5 | `ABIERTO` | `three`, `EventBus.js`, `AssetPool.js`, `DragonRenderer.js`, `VFXPool.js` |
 | **`js/render/`** | `js/render/VFXPool.js` | 5 | `ABIERTO` | `three`, `AssetPool.js` |
 | **`js/ui/`** | `js/ui/UIManager.js` | 1–2 | `CONGELADO` | `EventBus.js` |
 | **`js/ui/`** | `js/ui/HUDController.js` | 1–2 | `CONGELADO` | `js/data/*`, `EventBus.js`, `StateStore.js`, `UIManager.js` |
 | **`js/ui/`** | `js/ui/FloatingIndicators.js` | 1–2 | `CONGELADO` | `EventBus.js`, `StateStore.js`, `TimeManager.js` |
 | **`js/ui/`** | `js/ui/BuildModal.js` | 1–2 | `CONGELADO` | `js/data/*`, `StateStore.js`, `IslandEngine.js`, `UIManager.js` |
-| **`js/ui/`** | `js/ui/BuildingInspectorModal.js` | 1–2 | `CONGELADO` | `js/data/*`, `StateStore.js`, `EconomyEngine.js`, `IslandEngine.js`, `UIManager.js` |
-| **`js/ui/`** | `js/ui/DragonDetailModal.js` | 3 | `ABIERTO` | `js/data/*`, `StateStore.js`, `DragonEngine.js`, `UIManager.js` |
-| **`js/ui/`** | `js/ui/BreedingModal.js` | 4 | `ABIERTO` | `js/data/*`, `StateStore.js`, `BreedingEngine.js`, `UIManager.js` |
-| **`js/ui/`** | `js/ui/HatcheryModal.js` | 4 | `ABIERTO` | `js/data/*`, `StateStore.js`, `BreedingEngine.js`, `UIManager.js` |
+| **`js/ui/`** | `js/ui/BuildingInspectorModal.js` | 1–2 | `CONGELADO` | `js/data/*`, `StateStore.js`, `EconomyEngine.js`, `IslandEngine.js`, `DragonEngine.js`, `UIManager.js` |
+| **`js/ui/`** | `js/ui/DragonInspectorModal.js` | 2 | `CONGELADO` | `js/data/*`, `StateStore.js`, `DragonEngine.js`, `UIManager.js` |
+| **`js/ui/`** | `js/ui/BreedingModal.js` | 2 | `CONGELADO` | `js/data/*`, `StateStore.js`, `BreedingEngine.js`, `DragonEngine.js`, `UIManager.js` |
+| **`js/ui/`** | `js/ui/HatcheryModal.js` | 2 | `CONGELADO` | `js/data/*`, `StateStore.js`, `BreedingEngine.js`, `DragonEngine.js`, `UIManager.js` |
 | **`js/ui/`** | `js/ui/OfflineSummaryModal.js` | 1–4 | `CONGELADO` | `UIManager.js` |
 | **`js/ui/`** | `js/ui/CombatHUD.js` | 5 | `ABIERTO` | `js/data/*`, `EventBus.js`, `CombatEngine.js`, `UIManager.js` |
-| **`js/ui/`** | `js/ui/CodexModal.js` | 3 | `ABIERTO` | `js/data/*`, `StateStore.js`, `EconomyEngine.js`, `UIManager.js` |
+| **`js/ui/`** | `js/ui/DragonBookModal.js` | 2 | `CONGELADO` | `js/data/*`, `StateStore.js`, `DragonEngine.js`, `UIManager.js` |
 | **`js/audio/`** | `js/audio/AudioManager.js` | 5 | `ABIERTO` | `EventBus.js` |

@@ -14,6 +14,7 @@ import { stateStore } from '../core/StateStore.js';
 import { TimeManager } from '../core/TimeManager.js';
 import { EconomyEngine } from '../core/EconomyEngine.js';
 import { IslandEngine } from '../core/IslandEngine.js';
+import { DragonEngine } from '../core/DragonEngine.js';
 import { UIManager } from './UIManager.js';
 
 function formatNumber(value) {
@@ -82,6 +83,20 @@ function createHeader(titleText, subtitleText, badgeEl = null) {
   header.appendChild(headerMain);
   header.appendChild(closeBtn);
   return header;
+}
+
+function getUpgradeBenefitText(building, nextLevelDef) {
+  if (building.type === 'habitat') {
+    return `Nv. ${nextLevelDef.level}: hasta ${nextLevelDef.maxDragons} dragones · Cap. ${formatNumber(nextLevelDef.maxGoldCap)} Oro`;
+  }
+  if (building.type === 'breeding') {
+    const maxRarity = getRarityConfig(nextLevelDef.maxRarity || 'VR');
+    return `Nv. ${nextLevelDef.level}: velocidad ×${nextLevelDef.speedMult ?? 1} · hasta rareza ${maxRarity.name}`;
+  }
+  if (building.type === 'hatchery') {
+    return `Nv. ${nextLevelDef.level}: ${nextLevelDef.baseSlots ?? nextLevelDef.level} slots base · velocidad ×${nextLevelDef.speedMult ?? 1}`;
+  }
+  return `Nv. ${nextLevelDef.level}: multiplicador de cosecha ×${nextLevelDef.yieldMult ?? 1}`;
 }
 
 function renderUpgradeSection(building, def, state, liveTimers) {
@@ -160,10 +175,7 @@ function renderUpgradeSection(building, def, state, liveTimers) {
   const levelLocked = playerLevel < reqLvl;
   const canAfford = EconomyEngine.canAfford({ gold: nextLevelDef.costGold });
 
-  const benefitText =
-    building.type === 'habitat'
-      ? `Nv. ${nextLevelDef.level}: hasta ${nextLevelDef.maxDragons} dragones · Cap. ${formatNumber(nextLevelDef.maxGoldCap)} Oro`
-      : `Nv. ${nextLevelDef.level}: multiplicador de cosecha ×${nextLevelDef.yieldMult}`;
+  const benefitText = getUpgradeBenefitText(building, nextLevelDef);
 
   const desc = document.createElement('p');
   desc.className = 'modal-subtitle';
@@ -325,13 +337,22 @@ function renderHabitatInspector(building, state, liveTimers) {
       const species = getSpeciesById(dragon.speciesId);
       const rarity = getRarityConfig(species?.rarity || 'C');
       const dLevel = Math.max(1, Number(dragon.level) || 1);
-      const dRate = (species?.baseGoldPerMin || 20) * rarity.goldMult * (1 + 0.14 * (dLevel - 1));
+      const stage = DragonEngine.getDragonStage(dLevel);
+      const stageLabel = DragonEngine.getStageLabel(stage);
+      const dRate = DragonEngine.getGoldPerMinute(dUid) || ((species?.baseGoldPerMin || 20) * rarity.goldMult * (1 + 0.14 * (dLevel - 1)));
 
-      const chip = document.createElement('div');
+      const chip = document.createElement('button');
+      chip.type = 'button';
       chip.className = 'dragon-chip';
+      chip.style.width = '100%';
+      chip.style.minHeight = '44px';
+      chip.style.textAlign = 'left';
+      chip.style.cursor = 'pointer';
+      chip.setAttribute('data-dragon-uid', dUid);
 
       const left = document.createElement('div');
       left.className = 'dragon-chip-left';
+      left.style.flexWrap = 'wrap';
 
       const rBadge = document.createElement('span');
       rBadge.className = 'rarity-badge';
@@ -342,19 +363,77 @@ function renderHabitatInspector(building, state, liveTimers) {
       dName.className = 'dragon-chip-name';
       dName.textContent = `${dragon.name || species?.name || 'Dragón'} Nv.${dLevel}`;
 
+      const stageBadge = document.createElement('span');
+      stageBadge.className = `dragon-stage-badge is-${stage}`;
+      stageBadge.textContent = stageLabel;
+
       left.appendChild(rBadge);
       left.appendChild(dName);
+      left.appendChild(stageBadge);
+
+      const right = document.createElement('div');
+      right.style.display = 'flex';
+      right.style.alignItems = 'center';
+      right.style.gap = '6px';
+      right.style.flexShrink = '0';
 
       const dRateEl = document.createElement('span');
       dRateEl.className = 'dragon-chip-rate';
       dRateEl.textContent = `${dRate.toFixed(1).replace(/\.0$/, '')} oro/min`;
 
+      const inspectTag = document.createElement('span');
+      inspectTag.className = 'meta-chip';
+      inspectTag.textContent = 'Inspeccionar ›';
+
+      right.appendChild(dRateEl);
+      right.appendChild(inspectTag);
+
       chip.appendChild(left);
-      chip.appendChild(dRateEl);
+      chip.appendChild(right);
+      chip.addEventListener('click', () => {
+        UIManager.openModal('dragon_inspector', { dragonUid: dUid });
+      });
+
       list.appendChild(chip);
     }
     dragonsSection.appendChild(list);
   }
+
+  // Botón rápido para traer dragón compatible del Almacén si hay espacio libre
+  if (dragonUids.length < maxDragons && Array.isArray(state.storageDragonUids) && state.storageDragonUids.length > 0) {
+    const compatibleFromStorage = state.storageDragonUids.filter((sUid) => {
+      const sDragon = state.dragons?.[sUid];
+      return sDragon && DragonEngine.canHabitatAcceptDragon(building.uid, sUid);
+    });
+
+    if (compatibleFromStorage.length > 0) {
+      const storageWrap = document.createElement('div');
+      storageWrap.className = 'dragon-location-actions';
+
+      for (const sUid of compatibleFromStorage) {
+        const sDragon = state.dragons[sUid];
+        const sSpec = getSpeciesById(sDragon.speciesId);
+        const sName = sDragon.name || sSpec?.name || 'Dragón';
+        const assignBtn = document.createElement('button');
+        assignBtn.type = 'button';
+        assignBtn.className = 'btn btn--primary btn--full';
+        assignBtn.textContent = `Traer del Almacén: ${sName} (Nv.${sDragon.level || 1})`;
+        assignBtn.addEventListener('click', () => {
+          const res = DragonEngine.assignDragonToHabitat(sUid, building.uid);
+          if (!res || res.ok === false) {
+            UIManager.showToast(res?.error || 'No se pudo asignar el dragón', 'warning');
+          } else {
+            UIManager.showToast(`¡${sName} asignado al hábitat!`, 'success');
+          }
+          UIManager.refreshActiveModal();
+        });
+        storageWrap.appendChild(assignBtn);
+      }
+
+      dragonsSection.appendChild(storageWrap);
+    }
+  }
+
   body.appendChild(dragonsSection);
 
   // Mejora
@@ -623,6 +702,300 @@ function renderFarmInspector(building, state, liveTimers) {
   return card;
 }
 
+function renderBreedingInspector(building, state, liveTimers) {
+  const def = getBuildingDef('breeding', building.defId) || SPECIAL_BUILDINGS.breeding_mountain;
+  const levelIdx = Math.max(0, (building.level || 1) - 1);
+  const levelDef = def?.levels?.[levelIdx] || def?.levels?.[0];
+  const maxRarity = getRarityConfig(levelDef?.maxRarity || 'VR');
+
+  const badge = document.createElement('span');
+  badge.className = 'element-badge';
+  badge.style.backgroundColor = '#8E44AD';
+  badge.textContent = `🥚 Nv.${building.level || 1}`;
+
+  const card = document.createElement('div');
+  card.className = 'modal-card';
+  card.setAttribute('role', 'document');
+
+  card.appendChild(
+    createHeader(
+      def?.name || 'Montaña de Cría',
+      `Velocidad ×${levelDef?.speedMult || 1} · Hasta rareza ${maxRarity.name} · Celda (${building.gx}, ${building.gz})`,
+      badge
+    )
+  );
+
+  const body = document.createElement('div');
+  body.className = 'modal-body';
+
+  const statusSection = document.createElement('div');
+  statusSection.className = 'inspector-section';
+
+  const statusTitle = document.createElement('div');
+  statusTitle.className = 'inspector-section-title';
+  statusTitle.textContent = 'Estado de Crianza';
+  statusSection.appendChild(statusTitle);
+
+  const job = building.breedingJob;
+  if (job) {
+    const parentA = state?.dragons?.[job.parentAUid];
+    const parentB = state?.dragons?.[job.parentBUid];
+    const nameA = parentA?.name || getSpeciesById(parentA?.speciesId)?.name || 'Progenitor A';
+    const nameB = parentB?.name || getSpeciesById(parentB?.speciesId)?.name || 'Progenitor B';
+
+    const pairLabel = document.createElement('div');
+    pairLabel.className = 'catalog-item-title';
+    pairLabel.textContent = `${nameA} + ${nameB}`;
+    statusSection.appendChild(pairLabel);
+
+    const progressTrack = document.createElement('div');
+    progressTrack.className = 'progress-track';
+    const progressFill = document.createElement('div');
+    progressFill.className = 'progress-fill progress-fill--food';
+    progressTrack.appendChild(progressFill);
+    statusSection.appendChild(progressTrack);
+
+    if (TimeManager.isFinished(job)) {
+      progressFill.style.width = '100%';
+      const readyNote = document.createElement('div');
+      readyNote.className = 'inspector-stat-value';
+      readyNote.style.color = 'var(--accent-food)';
+      readyNote.textContent = '¡Huevo listo para enviar a la Incubadora!';
+      statusSection.appendChild(readyNote);
+    } else {
+      const rem = TimeManager.getRemainingMs(job);
+      const totalMs = Math.max(
+        1,
+        Number(job.durationMs) || (Number(job.endsAt) - Number(job.startedAt)) || 1
+      );
+      const pct = Math.min(100, Math.max(0, Math.round(((totalMs - rem) / totalMs) * 100)));
+      progressFill.style.width = `${pct}%`;
+
+      const timerEl = document.createElement('div');
+      timerEl.className = 'inspector-stat-value';
+      timerEl.textContent = `Crianza en curso · ${formatDuration(rem)}`;
+      statusSection.appendChild(timerEl);
+
+      liveTimers.push(() => {
+        const currentJob = stateStore.getState()?.buildings?.[building.uid]?.breedingJob;
+        if (!currentJob || TimeManager.isFinished(currentJob)) {
+          UIManager.refreshActiveModal();
+          return;
+        }
+        const nextRem = TimeManager.getRemainingMs(currentJob);
+        const nextPct = Math.min(100, Math.max(0, Math.round(((totalMs - nextRem) / totalMs) * 100)));
+        progressFill.style.width = `${nextPct}%`;
+        timerEl.textContent = `Crianza en curso · ${formatDuration(nextRem)}`;
+      });
+    }
+  } else {
+    const freeNote = document.createElement('div');
+    freeNote.className = 'empty-note';
+    freeNote.textContent = 'Centro libre: cruza dos dragones de Nivel 4+ para obtener nuevas especies.';
+    statusSection.appendChild(freeNote);
+  }
+
+  const openBreedingBtn = document.createElement('button');
+  openBreedingBtn.type = 'button';
+  openBreedingBtn.className = 'btn btn--primary btn--full';
+  openBreedingBtn.textContent = 'Abrir Centro de Crianza';
+  openBreedingBtn.addEventListener('click', () => {
+    UIManager.openModal('breeding', { centerUid: building.uid });
+  });
+  statusSection.appendChild(openBreedingBtn);
+
+  body.appendChild(statusSection);
+  body.appendChild(renderUpgradeSection(building, def, state, liveTimers));
+
+  const footer = document.createElement('div');
+  footer.className = 'modal-footer';
+
+  const moveBtn = document.createElement('button');
+  moveBtn.type = 'button';
+  moveBtn.className = 'btn btn--secondary btn--full';
+  moveBtn.textContent = `Mover ${def?.name || 'Centro de Cría'}`;
+  moveBtn.addEventListener('click', () => {
+    UIManager.closeModal();
+    eventBus.emit('ui:placement_mode_changed', {
+      active: true,
+      mode: 'move',
+      buildingUid: building.uid,
+      type: building.type,
+      defId: building.defId,
+      w: building.w,
+      h: building.h,
+      name: def?.name || 'Montaña de Cría',
+      costGold: 0,
+      islandId: building.islandId,
+    });
+  });
+  footer.appendChild(moveBtn);
+
+  card.appendChild(body);
+  card.appendChild(footer);
+  return card;
+}
+
+function renderHatcheryInspector(building, state, liveTimers) {
+  const def = getBuildingDef('hatchery', building.defId) || SPECIAL_BUILDINGS.hatchery;
+  const levelIdx = Math.max(0, (building.level || 1) - 1);
+  const levelDef = def?.levels?.[levelIdx] || def?.levels?.[0];
+  const eggs = Array.isArray(state?.hatchery?.eggs) ? state.hatchery.eggs : [];
+  const maxSlots = Math.max(1, Number(state?.hatchery?.maxSlots) || 1);
+  const readyCount = eggs.filter((e) => e && TimeManager.isFinished(e)).length;
+
+  const badge = document.createElement('span');
+  badge.className = 'element-badge';
+  badge.style.backgroundColor = '#1E88E5';
+  badge.textContent = `🐣 Nv.${building.level || 1}`;
+
+  const card = document.createElement('div');
+  card.className = 'modal-card';
+  card.setAttribute('role', 'document');
+
+  card.appendChild(
+    createHeader(
+      def?.name || 'Torre de Incubación',
+      `Huevos: ${eggs.length}/${maxSlots} · Velocidad ×${levelDef?.speedMult || 1} · Celda (${building.gx}, ${building.gz})`,
+      badge
+    )
+  );
+
+  const body = document.createElement('div');
+  body.className = 'modal-body';
+
+  const summarySection = document.createElement('div');
+  summarySection.className = 'inspector-section';
+
+  const summaryTitle = document.createElement('div');
+  summaryTitle.className = 'inspector-section-title';
+  summaryTitle.textContent = 'Resumen de Incubación';
+  summarySection.appendChild(summaryTitle);
+
+  const statGrid = document.createElement('div');
+  statGrid.className = 'inspector-stat-grid';
+
+  const slotsBox = document.createElement('div');
+  slotsBox.className = 'inspector-stat-box';
+  const slotsLabel = document.createElement('span');
+  slotsLabel.className = 'inspector-stat-label';
+  slotsLabel.textContent = 'Slots ocupados';
+  const slotsVal = document.createElement('strong');
+  slotsVal.className = 'inspector-stat-value';
+  slotsVal.textContent = `${eggs.length} / ${maxSlots}`;
+  slotsBox.appendChild(slotsLabel);
+  slotsBox.appendChild(slotsVal);
+
+  const readyBox = document.createElement('div');
+  readyBox.className = 'inspector-stat-box';
+  const readyLabel = document.createElement('span');
+  readyLabel.className = 'inspector-stat-label';
+  readyLabel.textContent = 'Listos';
+  const readyVal = document.createElement('strong');
+  readyVal.className = 'inspector-stat-value';
+  if (readyCount > 0) {
+    readyVal.style.color = 'var(--accent-food)';
+  }
+  readyVal.textContent = String(readyCount);
+  readyBox.appendChild(readyLabel);
+  readyBox.appendChild(readyVal);
+
+  statGrid.appendChild(slotsBox);
+  statGrid.appendChild(readyBox);
+  summarySection.appendChild(statGrid);
+
+  if (eggs.length === 0) {
+    const emptyNote = document.createElement('div');
+    emptyNote.className = 'empty-note';
+    emptyNote.textContent = 'No hay huevos en incubación actualmente.';
+    summarySection.appendChild(emptyNote);
+  } else {
+    const eggList = document.createElement('div');
+    eggList.className = 'dragon-list';
+    for (const egg of eggs) {
+      if (!egg) continue;
+      const species = getSpeciesById(egg.speciesId);
+      const primaryElem = ELEMENTS[species?.elements?.[0] || 'tierra'] || ELEMENTS.tierra;
+      const isReady = TimeManager.isFinished(egg);
+
+      const row = document.createElement('div');
+      row.className = 'dragon-chip';
+
+      const left = document.createElement('div');
+      left.className = 'dragon-chip-left';
+      const icon = document.createElement('span');
+      icon.textContent = isReady ? '🐣' : (primaryElem.icon || '🥚');
+      const name = document.createElement('span');
+      name.className = 'dragon-chip-name';
+      name.textContent = isReady ? (species?.name || 'Dragón listo') : `Huevo de ${primaryElem.name}`;
+      left.appendChild(icon);
+      left.appendChild(name);
+
+      const status = document.createElement('span');
+      status.className = 'meta-chip';
+      if (isReady) {
+        status.classList.add('meta-chip--food');
+        status.textContent = '¡Listo!';
+      } else {
+        status.textContent = formatDuration(TimeManager.getRemainingMs(egg));
+        liveTimers.push(() => {
+          const latestEgg = (stateStore.getState()?.hatchery?.eggs || []).find((e) => e?.uid === egg.uid);
+          if (!latestEgg || TimeManager.isFinished(latestEgg)) {
+            UIManager.refreshActiveModal();
+            return;
+          }
+          status.textContent = formatDuration(TimeManager.getRemainingMs(latestEgg));
+        });
+      }
+
+      row.appendChild(left);
+      row.appendChild(status);
+      eggList.appendChild(row);
+    }
+    summarySection.appendChild(eggList);
+  }
+
+  const openHatcheryBtn = document.createElement('button');
+  openHatcheryBtn.type = 'button';
+  openHatcheryBtn.className = 'btn btn--primary btn--full';
+  openHatcheryBtn.textContent = 'Abrir Torre de Incubación';
+  openHatcheryBtn.addEventListener('click', () => {
+    UIManager.openModal('hatchery');
+  });
+  summarySection.appendChild(openHatcheryBtn);
+
+  body.appendChild(summarySection);
+  body.appendChild(renderUpgradeSection(building, def, state, liveTimers));
+
+  const footer = document.createElement('div');
+  footer.className = 'modal-footer';
+
+  const moveBtn = document.createElement('button');
+  moveBtn.type = 'button';
+  moveBtn.className = 'btn btn--secondary btn--full';
+  moveBtn.textContent = 'Mover Torre de Incubación';
+  moveBtn.addEventListener('click', () => {
+    UIManager.closeModal();
+    eventBus.emit('ui:placement_mode_changed', {
+      active: true,
+      mode: 'move',
+      buildingUid: building.uid,
+      type: building.type,
+      defId: building.defId,
+      w: building.w,
+      h: building.h,
+      name: def?.name || 'Torre de Incubación',
+      costGold: 0,
+      islandId: building.islandId,
+    });
+  });
+  footer.appendChild(moveBtn);
+
+  card.appendChild(body);
+  card.appendChild(footer);
+  return card;
+}
+
 function renderObstacleInspector(obstacleUid, islandId, state, liveTimers) {
   const targetIslandId = islandId || 'isla_alba';
   const obstacles = state?.islands?.[targetIslandId]?.obstacles || [];
@@ -812,6 +1185,10 @@ function render(props = {}) {
       card = renderHabitatInspector(building, state, liveTimers);
     } else if (building.type === 'farm') {
       card = renderFarmInspector(building, state, liveTimers);
+    } else if (building.type === 'breeding') {
+      card = renderBreedingInspector(building, state, liveTimers);
+    } else if (building.type === 'hatchery') {
+      card = renderHatcheryInspector(building, state, liveTimers);
     } else {
       const def = getBuildingDef(building.type, building.defId);
       card = document.createElement('div');

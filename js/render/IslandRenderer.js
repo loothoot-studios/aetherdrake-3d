@@ -38,6 +38,16 @@ function hash2D(x, z, seed = 1337) {
   return (n % 10000) / 10000;
 }
 
+function seedFromId(id) {
+  let h = 2166136261;
+  const s = String(id || 'isla');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % 997 + 17;
+}
+
 /**
  * Une múltiples primitivas coloreadas en una sola BufferGeometry no indexada
  * con normales planas facetadas y colores por vértice (1 draw call).
@@ -85,9 +95,9 @@ function mergeColoredParts(parts) {
       const triIdx = Math.floor(v / 3);
       const shade = jitter > 0 ? 1 + (hash2D(triIdx, i, 97) - 0.5) * jitter : 1;
       const dst = (offset + v) * 3;
-      colors[dst] = Math.min(1, col.r * shade);
-      colors[dst + 1] = Math.min(1, col.g * shade);
-      colors[dst + 2] = Math.min(1, col.b * shade);
+      colors[dst] = Math.max(0, Math.min(1, col.r * shade));
+      colors[dst + 1] = Math.max(0, Math.min(1, col.g * shade));
+      colors[dst + 2] = Math.max(0, Math.min(1, col.b * shade));
     }
 
     offset += vCount;
@@ -104,18 +114,140 @@ function mergeColoredParts(parts) {
 }
 
 /**
- * Construye plataforma superior facetada de la isla con superficie plana en y = 0.
+ * Une dos BufferGeometries no indexadas (position, normal, color) en una sola.
+ */
+function concatBufferGeometries(geomA, geomB) {
+  const p1 = geomA.attributes.position.array;
+  const n1 = geomA.attributes.normal.array;
+  const c1 = geomA.attributes.color.array;
+  const p2 = geomB.attributes.position.array;
+  const n2 = geomB.attributes.normal.array;
+  const c2 = geomB.attributes.color.array;
+
+  const totalLen = p1.length + p2.length;
+  const outP = new Float32Array(totalLen);
+  const outN = new Float32Array(totalLen);
+  const outC = new Float32Array(totalLen);
+
+  outP.set(p1, 0);
+  outP.set(p2, p1.length);
+  outN.set(n1, 0);
+  outN.set(n2, n1.length);
+  outC.set(c1, 0);
+  outC.set(c2, c1.length);
+
+  const finalGeom = new THREE.BufferGeometry();
+  finalGeom.setAttribute('position', new THREE.BufferAttribute(outP, 3));
+  finalGeom.setAttribute('normal', new THREE.BufferAttribute(outN, 3));
+  finalGeom.setAttribute('color', new THREE.BufferAttribute(outC, 3));
+  finalGeom.computeBoundingSphere();
+  finalGeom.computeBoundingBox();
+  return finalGeom;
+}
+
+/**
+ * Calcula un perfil perimetral orgánico de 24 segmentos (6 por lado, CCW visto desde +Y)
+ * completamente fuera de la grilla rectangular [-halfW..+halfW] x [-halfH..+halfH].
+ */
+function computeIslandRimProfile(islandDef) {
+  const { id, gridW, gridH, tileSize } = islandDef;
+  const halfW = (gridW * tileSize) * 0.5;
+  const halfH = (gridH * tileSize) * 0.5;
+  const seed = seedFromId(id);
+  const segs = 24; // 6 segmentos por lado exactos (esquinas en 0, 6, 12, 18)
+  const phaseA = (seed % 31) * 0.21;
+  const phaseB = (seed % 17) * 0.37;
+
+  const points = [];
+  for (let i = 0; i < segs; i++) {
+    const side = Math.floor(i / 6);
+    const t = (i % 6) / 6;
+    let sqX = 0;
+    let sqZ = 0;
+
+    if (side === 0) {
+      // Este (+X): SE -> NE
+      sqX = halfW;
+      sqZ = halfH * (1 - 2 * t);
+    } else if (side === 1) {
+      // Norte (-Z): NE -> NW
+      sqX = halfW * (1 - 2 * t);
+      sqZ = -halfH;
+    } else if (side === 2) {
+      // Oeste (-X): NW -> SW
+      sqX = -halfW;
+      sqZ = -halfH * (1 - 2 * t);
+    } else {
+      // Sur (+Z): SW -> SE
+      sqX = -halfW * (1 - 2 * t);
+      sqZ = halfH;
+    }
+
+    const len = Math.hypot(sqX, sqZ) || 1;
+    const ux = sqX / len;
+    const uz = sqZ / len;
+    const ang = Math.atan2(sqZ, sqX);
+
+    // Suavizado orgánico: más ancho en los bordes rectos, más ceñido en las esquinas
+    const cornerRatio = Math.min(Math.abs(sqX) / halfW, Math.abs(sqZ) / halfH);
+    const baseOut = 2.15 - cornerRatio * 1.12;
+    const lobe =
+      Math.sin(ang * 3 + phaseA) * 0.44 +
+      Math.cos(ang * 5 + phaseB) * 0.28 +
+      (hash2D(i, 7, seed) - 0.5) * 0.42;
+    const outDist = Math.max(0.74, baseOut + lobe);
+
+    const skirtX = sqX + ux * outDist;
+    const skirtZ = sqZ + uz * outDist;
+    const skirtY = -0.03 - hash2D(i, 13, seed) * 0.06;
+
+    // Voladizo biselado de césped con cornisas irregulares
+    const lipOut = outDist + 0.28 + hash2D(i, 17, seed) * 0.34;
+    const lipX = sqX + ux * lipOut;
+    const lipZ = sqZ + uz * lipOut;
+    const corniceDip = (i % 3 === 1 ? 0.24 : 0) + (i % 4 === 2 ? 0.14 : 0);
+    const lipY = -0.28 - hash2D(i, 23, seed) * 0.24 - corniceDip * hash2D(i, 29, seed);
+
+    // Remete inferior bajo el voladizo de césped
+    const tuckOut = Math.max(0.32, outDist - 0.42);
+    const tuckX = sqX + ux * tuckOut;
+    const tuckZ = sqZ + uz * tuckOut;
+    const tuckY = lipY - 0.18;
+
+    points.push({
+      i,
+      ang,
+      ux,
+      uz,
+      sqX,
+      sqZ,
+      outDist,
+      skirtX,
+      skirtZ,
+      skirtY,
+      lipX,
+      lipZ,
+      lipY,
+      tuckX,
+      tuckZ,
+      tuckY,
+    });
+  }
+
+  return { halfW, halfH, segs, seed, phaseA, phaseB, points };
+}
+
+/**
+ * Construye plataforma superior orgánica de 24 segmentos con superficie jugable plana en y = 0,
+ * voladizo biselado de césped facetado y cornisas verdes irregulares.
  */
 function buildIslandTopGeometry(islandDef) {
   const { id, gridW, gridH, tileSize, biome } = islandDef;
-  const key = `island:${id}:top_${gridW}x${gridH}`;
+  const key = `island:${id}:top_${gridW}x${gridH}_v2`;
 
   return assetPool.getGeometry(key, () => {
-    const halfW = (gridW * tileSize) * 0.5;
-    const halfH = (gridH * tileSize) * 0.5;
-    const margin = 0.75;
-    const outerW = halfW + margin;
-    const outerH = halfH + margin;
+    const profile = computeIslandRimProfile(islandDef);
+    const { halfW, halfH, segs, seed, points } = profile;
 
     const verts = [];
     const cols = [];
@@ -128,7 +260,7 @@ function buildIslandTopGeometry(islandDef) {
       cols.push(c.r, c.g, c.b, c.r, c.g, c.b, c.r, c.g, c.b);
     }
 
-    // Grilla jugable superior exacta en y = 0.0
+    // 1. Grilla jugable superior exacta en y = 0.0
     for (let gx = 0; gx < gridW; gx++) {
       for (let gz = 0; gz < gridH; gz++) {
         const x0 = -halfW + gx * tileSize;
@@ -140,177 +272,281 @@ function buildIslandTopGeometry(islandDef) {
         const noise = hash2D(gx, gz, 41) * 0.14;
         _mixColor.copy(_baseColor).lerp(_altColor, checker + noise);
 
-        // Triángulo 1 (CCW mirando hacia +Y)
         pushTri(x0, 0, z0, x0, 0, z1, x1, 0, z1, _mixColor);
-        // Triángulo 2 ligeramente variado para estética low-poly
         _mixColor.multiplyScalar(0.975);
         pushTri(x0, 0, z0, x1, 0, z1, x1, 0, z0, _mixColor);
       }
     }
 
-    // Borde verde biselado perimetral (fuera del área jugable)
-    _mixColor.copy(_baseColor).multiplyScalar(0.92);
-    const bevelY = -0.32;
-    // Norte (-Z)
-    pushTri(-halfW, 0, -halfH, halfW, 0, -halfH, outerW, bevelY, -outerH, _mixColor);
-    pushTri(-halfW, 0, -halfH, outerW, bevelY, -outerH, -outerW, bevelY, -outerH, _mixColor);
-    // Sur (+Z)
-    pushTri(-halfW, 0, halfH, -outerW, bevelY, outerH, outerW, bevelY, outerH, _mixColor);
-    pushTri(-halfW, 0, halfH, outerW, bevelY, outerH, halfW, 0, halfH, _mixColor);
-    // Oeste (-X)
-    pushTri(-halfW, 0, -halfH, -outerW, bevelY, -outerH, -outerW, bevelY, outerH, _mixColor);
-    pushTri(-halfW, 0, -halfH, -outerW, bevelY, outerH, -halfW, 0, halfH, _mixColor);
-    // Este (+X)
-    pushTri(halfW, 0, -halfH, halfW, 0, halfH, outerW, bevelY, outerH, _mixColor);
-    pushTri(halfW, 0, -halfH, outerW, bevelY, outerH, outerW, bevelY, -outerH, _mixColor);
+    // 2. Borde perimetral orgánico de 24 segmentos + voladizo biselado + cornisa irregular
+    for (let i = 0; i < segs; i++) {
+      const next = (i + 1) % segs;
+      const p0 = points[i];
+      const p1 = points[next];
+      const shade = 0.94 + hash2D(i, 5, seed) * 0.12;
+
+      // Faldón de césped orgánico (y = 0 -> skirtY)
+      _mixColor.copy(_baseColor).lerp(_altColor, 0.16 + hash2D(i, 9, seed) * 0.16);
+      _mixColor.multiplyScalar(shade);
+      pushTri(p0.sqX, 0, p0.sqZ, p0.skirtX, p0.skirtY, p0.skirtZ, p1.skirtX, p1.skirtY, p1.skirtZ, _mixColor);
+      pushTri(p0.sqX, 0, p0.sqZ, p1.skirtX, p1.skirtY, p1.skirtZ, p1.sqX, 0, p1.sqZ, _mixColor);
+
+      // Voladizo biselado facetado exterior (skirt -> lip)
+      _mixColor.copy(_baseColor).lerp(_altColor, 0.08).multiplyScalar(0.92 * shade);
+      pushTri(p0.skirtX, p0.skirtY, p0.skirtZ, p0.lipX, p0.lipY, p0.lipZ, p1.lipX, p1.lipY, p1.lipZ, _mixColor);
+      _mixColor.multiplyScalar(0.95);
+      pushTri(p0.skirtX, p0.skirtY, p0.skirtZ, p1.lipX, p1.lipY, p1.lipZ, p1.skirtX, p1.skirtY, p1.skirtZ, _mixColor);
+
+      // Remete inferior sombreado del voladizo (lip -> tuck)
+      _mixColor.copy(_baseColor).multiplyScalar(0.62 * shade);
+      pushTri(p0.lipX, p0.lipY, p0.lipZ, p0.tuckX, p0.tuckY, p0.tuckZ, p1.tuckX, p1.tuckY, p1.tuckZ, _mixColor);
+      pushTri(p0.lipX, p0.lipY, p0.lipZ, p1.tuckX, p1.tuckY, p1.tuckZ, p1.lipX, p1.lipY, p1.lipZ, _mixColor);
+    }
 
     const geom = new THREE.BufferGeometry();
     geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     geom.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
     geom.computeVertexNormals();
     geom.computeBoundingSphere();
+    geom.computeBoundingBox();
     return geom;
   });
 }
 
 /**
- * Construye el borde de piedra caliza y la parte inferior cónica rocosa facetada.
+ * Construye la subestructura geológica esculpida en múltiples capas combinada en 1 sola BufferGeometry (1 draw call):
+ * - Cornisa de piedra caliza con estrías
+ * - Franja rocosa media facetada con salientes asimétricas
+ * - Aguja cónica principal + 4 estalactitas/raíces colgantes alrededor de la base
+ * - Núcleo de cristal etéreo facetado en la punta inferior
  */
 function buildIslandBaseGeometry(islandDef) {
-  const { id, gridW, gridH, tileSize, biome } = islandDef;
-  const key = `island:${id}:base_${gridW}x${gridH}`;
+  const { id, gridW, gridH, biome } = islandDef;
+  const key = `island:${id}:base_${gridW}x${gridH}_v2`;
 
   return assetPool.getGeometry(key, () => {
-    const halfW = (gridW * tileSize) * 0.5;
-    const halfH = (gridH * tileSize) * 0.5;
-    const rimRadiusX = halfW + 1.15;
-    const rimRadiusZ = halfH + 1.15;
+    const profile = computeIslandRimProfile(islandDef);
+    const { halfW, halfH, segs, seed, phaseA, phaseB, points } = profile;
 
     const rimHex = biome?.rimHex ?? 0xc8b48a;
     const rockHex = biome?.rockHex ?? 0x6d5c4d;
     const accentHex = biome?.accentHex ?? 0x81c784;
 
-    const parts = [];
-
-    // Borde perimetral de caliza cálida (y = -0.3 .. -1.9)
-    const rimSegs = 16;
-    const rimOuter = [];
-    const rimInner = [];
-    for (let i = 0; i < rimSegs; i++) {
-      const a = (i / rimSegs) * Math.PI * 2;
-      const cos = Math.cos(a);
-      const sin = Math.sin(a);
-      // Superelipse suave cuadrada para rodear la grilla rectangular
-      const powX = Math.sign(cos) * Math.pow(Math.abs(cos), 0.48);
-      const powZ = Math.sign(sin) * Math.pow(Math.abs(sin), 0.48);
-      const jitter = 0.96 + hash2D(i, 7, 19) * 0.1;
-      rimOuter.push([powX * (rimRadiusX + 0.45) * jitter, powZ * (rimRadiusZ + 0.45) * jitter]);
-      rimInner.push([powX * (halfW + 0.35), powZ * (halfH + 0.35)]);
-    }
+    const colRimTop = new THREE.Color(rimHex).lerp(new THREE.Color(0xf5eedc), 0.14);
+    const colRimWall = new THREE.Color(rimHex).multiplyScalar(0.88);
+    const colRock = new THREE.Color(rockHex);
+    const colRockMid = new THREE.Color(rockHex).multiplyScalar(0.84);
+    const colDarkRock = new THREE.Color(rockHex).multiplyScalar(0.65);
 
     const verts = [];
     const cols = [];
-    const colRim = new THREE.Color(rimHex);
-    const colRock = new THREE.Color(rockHex);
-    const colDarkRock = new THREE.Color(rockHex).multiplyScalar(0.68);
-    const colAccent = new THREE.Color(accentHex);
 
     function addTri(a, b, c, colorObj, shade = 1) {
       verts.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-      const r = Math.min(1, colorObj.r * shade);
-      const g = Math.min(1, colorObj.g * shade);
-      const bl = Math.min(1, colorObj.b * shade);
+      const r = Math.max(0, Math.min(1, colorObj.r * shade));
+      const g = Math.max(0, Math.min(1, colorObj.g * shade));
+      const bl = Math.max(0, Math.min(1, colorObj.b * shade));
       cols.push(r, g, bl, r, g, bl, r, g, bl);
     }
 
-    // Anillos de la caliza + cono rocoso inferior
-    for (let i = 0; i < rimSegs; i++) {
-      const next = (i + 1) % rimSegs;
-      const [ox0, oz0] = rimOuter[i];
-      const [ox1, oz1] = rimOuter[next];
-      const [ix0, iz0] = rimInner[i];
-      const [ix1, iz1] = rimInner[next];
+    // Precalcular anillos de estratos geológicos para los 24 segmentos
+    const ringCliffTop = [];
+    const ringLedgeFlare = [];
+    const ringRimBot = [];
+    const ringMidOutcrop = [];
+    const ringMidLower = [];
+    const ringSpireNeck = [];
 
-      const shade = 0.92 + hash2D(i, 11, 31) * 0.14;
-      const yTop = -0.25;
-      const yRimMid = -0.85;
-      const yRimBot = -2.05;
+    for (let i = 0; i < segs; i++) {
+      const p = points[i];
+      // Estrías alternadas en la cornisa caliza
+      const flute = (i % 2 === 0 ? 0.24 : -0.14) + (hash2D(i, 31, seed) - 0.5) * 0.14;
 
-      // Repisa superior caliza
-      addTri([ix0, yTop, iz0], [ox0, yRimMid, oz0], [ox1, yRimMid, oz1], colRim, shade * 1.05);
-      addTri([ix0, yTop, iz0], [ox1, yRimMid, oz1], [ix1, yTop, iz1], colRim, shade * 1.05);
+      // Anillo 0: inicio oculto bajo el voladizo de césped (sin huecos)
+      ringCliffTop.push([
+        p.tuckX + p.ux * 0.12,
+        p.lipY + 0.04,
+        p.tuckZ + p.uz * 0.12,
+      ]);
 
-      // Pared vertical caliza
-      const r2x0 = ox0 * 0.92;
-      const r2z0 = oz0 * 0.92;
-      const r2x1 = ox1 * 0.92;
-      const r2z1 = oz1 * 0.92;
-      addTri([ox0, yRimMid, oz0], [r2x0, yRimBot, r2z0], [r2x1, yRimBot, r2z1], colRim, shade * 0.88);
-      addTri([ox0, yRimMid, oz0], [r2x1, yRimBot, r2z1], [ox1, yRimMid, oz1], colRim, shade * 0.88);
+      // Anillo 1: cornisa superior estriada de piedra caliza
+      const flareOut = Math.max(0.28, p.outDist - 0.16 + flute);
+      ringLedgeFlare.push([
+        p.sqX + p.ux * flareOut,
+        -0.96 - hash2D(i, 33, seed) * 0.26,
+        p.sqZ + p.uz * flareOut,
+      ]);
 
-      // Nivel rocoso superior
-      const r3x0 = ox0 * (0.64 + hash2D(i, 3, 53) * 0.08);
-      const r3z0 = oz0 * (0.64 + hash2D(i, 3, 53) * 0.08);
-      const r3x1 = ox1 * (0.64 + hash2D(next, 3, 53) * 0.08);
-      const r3z1 = oz1 * (0.64 + hash2D(next, 3, 53) * 0.08);
-      const yRockMid = -5.6 - hash2D(i, 5, 67) * 1.1;
-      const yRockMidNext = -5.6 - hash2D(next, 5, 67) * 1.1;
-      addTri([r2x0, yRimBot, r2z0], [r3x0, yRockMid, r3z0], [r3x1, yRockMidNext, r3z1], colRock, shade);
-      addTri([r2x0, yRimBot, r2z0], [r3x1, yRockMidNext, r3z1], [r2x1, yRimBot, r2z1], colRock, shade * 0.94);
+      // Anillo 2: base de pared caliza estriada
+      const rimBotScale = 0.87 + flute * 0.04;
+      ringRimBot.push([
+        (p.sqX + p.ux * Math.max(0.25, p.outDist - 0.35)) * rimBotScale,
+        -2.45 - hash2D(i, 37, seed) * 0.42,
+        (p.sqZ + p.uz * Math.max(0.25, p.outDist - 0.35)) * rimBotScale,
+      ]);
 
-      // Nivel rocoso inferior hacia aguja cónica
-      const r4x0 = ox0 * 0.25;
-      const r4z0 = oz0 * 0.25;
-      const r4x1 = ox1 * 0.25;
-      const r4z1 = oz1 * 0.25;
-      const yRockLow = -9.8;
-      addTri([r3x0, yRockMid, r3z0], [r4x0, yRockLow, r4z0], [r4x1, yRockLow, r4z1], colDarkRock, shade * 1.05);
-      addTri([r3x0, yRockMid, r3z0], [r4x1, yRockLow, r4z1], [r3x1, yRockMidNext, r3z1], colDarkRock, shade * 0.95);
+      // Anillo 3: franja rocosa media facetada con salientes asimétricas
+      const asym =
+        Math.sin(p.ang * 2 + phaseA) * 0.15 +
+        Math.cos(p.ang * 3 - phaseB) * 0.13 +
+        (hash2D(i, 41, seed) - 0.42) * 0.16;
+      const midScale = Math.max(0.56, 0.74 + asym);
+      const midDrop = Math.max(0, asym * 2.1) + hash2D(i, 43, seed) * 0.85;
+      ringMidOutcrop.push([
+        p.skirtX * midScale,
+        -4.3 - midDrop,
+        p.skirtZ * midScale,
+      ]);
 
-      // Punta cónica rocosa final
-      addTri([r4x0, yRockLow, r4z0], [0, -13.4, 0], [r4x1, yRockLow, r4z1], colDarkRock, shade * 0.85);
+      // Anillo 4: contrafuerte rocoso inferior
+      const lowScale = 0.40 + hash2D(i, 47, seed) * 0.11;
+      ringMidLower.push([
+        p.skirtX * lowScale,
+        -7.85 - hash2D(i, 53, seed) * 1.15,
+        p.skirtZ * lowScale,
+      ]);
+
+      // Anillo 5: cuello de aguja cónica principal
+      const neckScale = 0.17 + hash2D(i, 59, seed) * 0.05;
+      ringSpireNeck.push([
+        p.skirtX * neckScale,
+        -11.35 - hash2D(i, 61, seed) * 0.65,
+        p.skirtZ * neckScale,
+      ]);
     }
 
-    // Cristal etéreo pequeño en la punta inferior (acento visual)
-    const tipGeom = new THREE.OctahedronGeometry(0.95, 0);
-    parts.push({ geom: tipGeom, color: accentHex, x: 0, y: -13.6, z: 0, sx: 0.9, sy: 1.7, sz: 0.9, jitter: 0.08 });
+    const spireTip = [0, -14.1, 0];
 
-    const baseGeom = new THREE.BufferGeometry();
-    baseGeom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    baseGeom.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-    baseGeom.computeVertexNormals();
+    for (let i = 0; i < segs; i++) {
+      const next = (i + 1) % segs;
+      const shadeA = 0.91 + hash2D(i, 11, seed) * 0.16;
+      const shadeB = 0.92 + hash2D(i, 19, seed) * 0.14;
+      // Contraste vertical sutil entre estrías pares/impares
+      const fluteShade = i % 2 === 0 ? 1.04 : 0.91;
 
-    const tipMerged = mergeColoredParts(parts);
-    tipGeom.dispose();
+      // Estrato 1a: bisel superior de caliza
+      addTri(ringCliffTop[i], ringLedgeFlare[i], ringLedgeFlare[next], colRimTop, shadeA * fluteShade);
+      addTri(ringCliffTop[i], ringLedgeFlare[next], ringCliffTop[next], colRimTop, shadeA * 0.96 * fluteShade);
 
-    // Unir baseGeom + tipMerged en una sola geometría
-    const p1 = baseGeom.attributes.position.array;
-    const n1 = baseGeom.attributes.normal.array;
-    const c1 = baseGeom.attributes.color.array;
-    const p2 = tipMerged.attributes.position.array;
-    const n2 = tipMerged.attributes.normal.array;
-    const c2 = tipMerged.attributes.color.array;
+      // Estrato 1b: pared caliza con estrías verticales
+      addTri(ringLedgeFlare[i], ringRimBot[i], ringRimBot[next], colRimWall, shadeB * fluteShade);
+      addTri(ringLedgeFlare[i], ringRimBot[next], ringLedgeFlare[next], colRimWall, shadeB * 0.94 * fluteShade);
 
-    const totalLen = p1.length + p2.length;
-    const outP = new Float32Array(totalLen);
-    const outN = new Float32Array(totalLen);
-    const outC = new Float32Array(totalLen);
+      // Estrato 2a: transición a franja rocosa media con salientes asimétricas
+      addTri(ringRimBot[i], ringMidOutcrop[i], ringMidOutcrop[next], colRock, shadeA);
+      addTri(ringRimBot[i], ringMidOutcrop[next], ringRimBot[next], colRock, shadeA * 0.92);
 
-    outP.set(p1, 0);
-    outP.set(p2, p1.length);
-    outN.set(n1, 0);
-    outN.set(n2, n1.length);
-    outC.set(c1, 0);
-    outC.set(c2, c1.length);
+      // Estrato 2b: pared rocosa media facetada
+      addTri(ringMidOutcrop[i], ringMidLower[i], ringMidLower[next], colRockMid, shadeB);
+      addTri(ringMidOutcrop[i], ringMidLower[next], ringMidOutcrop[next], colRockMid, shadeB * 0.93);
 
-    baseGeom.dispose();
-    tipMerged.dispose();
+      // Estrato 3a: cuerpo de la aguja cónica principal
+      addTri(ringMidLower[i], ringSpireNeck[i], ringSpireNeck[next], colDarkRock, shadeA * 1.04);
+      addTri(ringMidLower[i], ringSpireNeck[next], ringMidLower[next], colDarkRock, shadeA * 0.95);
 
-    const finalGeom = new THREE.BufferGeometry();
-    finalGeom.setAttribute('position', new THREE.BufferAttribute(outP, 3));
-    finalGeom.setAttribute('normal', new THREE.BufferAttribute(outN, 3));
-    finalGeom.setAttribute('color', new THREE.BufferAttribute(outC, 3));
-    finalGeom.computeBoundingSphere();
+      // Estrato 3b: convergencia hacia punta de la aguja
+      addTri(ringSpireNeck[i], spireTip, ringSpireNeck[next], colDarkRock, shadeB * 0.84);
+    }
+
+    const strataGeom = new THREE.BufferGeometry();
+    strataGeom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    strataGeom.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    strataGeom.computeVertexNormals();
+
+    // Estalactitas / raíces de roca colgantes (4 alrededor de la base) + núcleo cristalino inferior
+    const parts = [];
+    const stalUpperGeom = new THREE.CylinderGeometry(0.95, 0.58, 2.2, 5);
+    const stalTipGeom = new THREE.ConeGeometry(0.58, 3.6, 5);
+    const crystalCoreGeom = new THREE.OctahedronGeometry(0.98, 0);
+    const crystalShardGeom = new THREE.OctahedronGeometry(0.52, 0);
+
+    const avgRadius = (halfW + halfH) * 0.5;
+    const stalCount = 4;
+    for (let s = 0; s < stalCount; s++) {
+      const ang = (s / stalCount) * Math.PI * 2 + phaseA * 0.7 + (hash2D(s, 3, seed) - 0.5) * 0.45;
+      const dist = avgRadius * (0.52 + hash2D(s, 5, seed) * 0.16);
+      const sx = Math.cos(ang) * dist;
+      const sz = Math.sin(ang) * dist;
+      const scaleW = 0.85 + hash2D(s, 7, seed) * 0.55;
+      const scaleH = 0.85 + hash2D(s, 9, seed) * 0.65;
+      const tiltX = Math.sin(ang) * 0.08;
+      const tiltZ = -Math.cos(ang) * 0.08;
+
+      // Raíz superior anclada a la franja rocosa media
+      parts.push({
+        geom: stalUpperGeom,
+        color: rockHex,
+        x: sx,
+        y: -4.2,
+        z: sz,
+        rx: tiltX,
+        ry: ang,
+        rz: tiltZ,
+        sx: scaleW,
+        sy: scaleH,
+        sz: scaleW,
+        jitter: 0.1,
+      });
+
+      // Punta colgante invertida (ConeGeometry invertida en X por Math.PI)
+      parts.push({
+        geom: stalTipGeom,
+        color: colDarkRock.getHex(),
+        x: sx * 0.94,
+        y: -4.2 - 2.65 * scaleH,
+        z: sz * 0.94,
+        rx: Math.PI + tiltX,
+        ry: ang,
+        rz: tiltZ,
+        sx: scaleW,
+        sy: scaleH,
+        sz: scaleW,
+        jitter: 0.12,
+      });
+    }
+
+    // Núcleo de cristal etéreo facetado en la punta inferior (espiga central + 3 fragmentos angulados)
+    const brightCrystalColor = new THREE.Color(accentHex).lerp(new THREE.Color(0xffffff), 0.28).getHex();
+    parts.push({
+      geom: crystalCoreGeom,
+      color: accentHex,
+      x: 0,
+      y: -14.25,
+      z: 0,
+      sx: 0.92,
+      sy: 1.85,
+      sz: 0.92,
+      ry: 0.35,
+      jitter: 0.08,
+    });
+
+    for (let c = 0; c < 3; c++) {
+      const cAng = (c / 3) * Math.PI * 2 + phaseB;
+      parts.push({
+        geom: crystalShardGeom,
+        color: c === 0 ? brightCrystalColor : accentHex,
+        x: Math.cos(cAng) * 0.62,
+        y: -13.65 - (c % 2) * 0.2,
+        z: Math.sin(cAng) * 0.62,
+        rx: Math.sin(cAng) * 0.42,
+        ry: cAng,
+        rz: -Math.cos(cAng) * 0.42,
+        sx: 0.72,
+        sy: 1.48,
+        sz: 0.72,
+        jitter: 0.1,
+      });
+    }
+
+    const extrasGeom = mergeColoredParts(parts);
+    stalUpperGeom.dispose();
+    stalTipGeom.dispose();
+    crystalCoreGeom.dispose();
+    crystalShardGeom.dispose();
+
+    const finalGeom = concatBufferGeometries(strataGeom, extrasGeom);
+    strataGeom.dispose();
+    extrasGeom.dispose();
     return finalGeom;
   });
 }
@@ -365,6 +601,37 @@ function getObstacleGeometry(defId) {
     b1.dispose();
     b2.dispose();
     b3.dispose();
+    return merged;
+  });
+}
+
+function getSatelliteIsletGeometry(islandDef) {
+  const { id, biome } = islandDef;
+  return assetPool.getGeometry(`island:${id}:mini_islet_geom`, () => {
+    const cap = new THREE.CylinderGeometry(1.12, 0.98, 0.28, 6);
+    const rim = new THREE.CylinderGeometry(0.95, 0.68, 0.34, 6);
+    const spire = new THREE.ConeGeometry(0.68, 1.75, 6);
+    const shrub = new THREE.ConeGeometry(0.28, 0.62, 5);
+    const crystal = new THREE.OctahedronGeometry(0.22, 0);
+
+    const topHex = biome?.topHex ?? 0x4caf50;
+    const rimHex = biome?.rimHex ?? 0xc8b48a;
+    const rockHex = biome?.rockHex ?? 0x6d5c4d;
+    const accentHex = biome?.accentHex ?? 0x81c784;
+
+    const merged = mergeColoredParts([
+      { geom: cap, color: topHex, y: 0.0, jitter: 0.06 },
+      { geom: rim, color: rimHex, y: -0.30, jitter: 0.06 },
+      { geom: spire, color: rockHex, y: -1.32, rx: Math.PI, jitter: 0.1 },
+      { geom: shrub, color: accentHex, x: 0.28, y: 0.42, z: -0.15, jitter: 0.08 },
+      { geom: crystal, color: accentHex, x: 0, y: -2.28, sx: 0.85, sy: 1.4, sz: 0.85, jitter: 0.08 },
+    ]);
+
+    cap.dispose();
+    rim.dispose();
+    spire.dispose();
+    shrub.dispose();
+    crystal.dispose();
     return merged;
   });
 }
@@ -617,7 +884,6 @@ export const IslandRenderer = {
         }
 
         this.gridToWorld(islandId, obs.gx, obs.gz, obs.w || 1, obs.h || 1, _tmpPos);
-        // Convertir a coordenadas locales del grupo de la isla
         mesh.position.set(
           _tmpPos.x - entry.worldOffset.x,
           0,
@@ -662,21 +928,23 @@ export const IslandRenderer = {
       return new THREE.MeshLambertMaterial({ vertexColors: true });
     });
 
-    // Plataforma superior facetada (y = 0)
+    // 1. Plataforma superior orgánica (grilla plana en y = 0 + voladizo biselado de 24 segmentos)
     const topGeom = buildIslandTopGeometry(islandDef);
     const topMesh = new THREE.Mesh(topGeom, terrainMat);
     topMesh.name = `IslandTop_${id}`;
     islandGroup.add(topMesh);
 
-    // Borde de caliza + cono rocoso inferior
+    // 2. Subestructura geológica esculpida en 1 sola BufferGeometry (1 draw call)
     const baseGeom = buildIslandBaseGeometry(islandDef);
     const baseMesh = new THREE.Mesh(baseGeom, terrainMat);
     baseMesh.name = `IslandBase_${id}`;
     islandGroup.add(baseMesh);
 
-    // Hierba / piedras decorativas perimetrales (InstancedMesh, 1 draw call)
-    const halfW = (gridW * tileSize) * 0.5;
-    const halfH = (gridH * tileSize) * 0.5;
+    // 3. Matas de césped perimetrales (InstancedMesh, estrictamente fuera de la grilla)
+    const profile = computeIslandRimProfile(islandDef);
+    const halfW = profile.halfW;
+    const halfH = profile.halfH;
+
     const tuftGeom = assetPool.getGeometry('island:tuft_geom', () => {
       const c1 = new THREE.ConeGeometry(0.22, 0.55, 5);
       const c2 = new THREE.ConeGeometry(0.16, 0.42, 5);
@@ -699,27 +967,14 @@ export const IslandRenderer = {
     const tuftsMesh = new THREE.InstancedMesh(tuftGeom, tuftMat, tuftCount);
     tuftsMesh.name = `IslandTufts_${id}`;
     for (let i = 0; i < tuftCount; i++) {
-      const side = i % 4;
-      const t = ((Math.floor(i / 4) + 0.5) / (tuftCount / 4)) * 2 - 1; // -1..+1
-      const jitter = (hash2D(i, 19, 83) - 0.5) * 0.8;
-      let tx = 0;
-      let tz = 0;
-      if (side === 0) {
-        tx = t * (halfW - 0.5) + jitter;
-        tz = -(halfH + 0.35);
-      } else if (side === 1) {
-        tx = t * (halfW - 0.5) + jitter;
-        tz = halfH + 0.35;
-      } else if (side === 2) {
-        tx = -(halfW + 0.35);
-        tz = t * (halfH - 0.5) + jitter;
-      } else {
-        tx = halfW + 0.35;
-        tz = t * (halfH - 0.5) + jitter;
-      }
-      const sc = 0.7 + hash2D(i, 23, 83) * 0.65;
-      _tmpPos.set(tx, -0.15, tz);
-      _tmpEuler.set(0, hash2D(i, 29, 83) * Math.PI * 2, 0);
+      const p = profile.points[i % profile.segs];
+      const frac = 0.48 + hash2D(i, 19, profile.seed) * 0.28; // estrictamente en faldón exterior
+      const tx = p.sqX + (p.skirtX - p.sqX) * frac;
+      const tz = p.sqZ + (p.skirtZ - p.sqZ) * frac;
+      const ty = p.skirtY * frac - 0.04;
+      const sc = 0.72 + hash2D(i, 23, profile.seed) * 0.6;
+      _tmpPos.set(tx, ty, tz);
+      _tmpEuler.set(0, hash2D(i, 29, profile.seed) * Math.PI * 2, 0);
       _tmpQuat.setFromEuler(_tmpEuler);
       _tmpScale.set(sc, sc, sc);
       _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
@@ -728,7 +983,7 @@ export const IslandRenderer = {
     tuftsMesh.instanceMatrix.needsUpdate = true;
     islandGroup.add(tuftsMesh);
 
-    // Mini rocas flotantes orbitando suavemente (InstancedMesh, 1 draw call)
+    // 4. Fragmentos de roca flotantes orbitando (InstancedMesh, 1 draw call)
     const miniRockGeom = assetPool.getGeometry('island:mini_rock_geom', () => {
       const d = new THREE.DodecahedronGeometry(0.62, 0);
       const m = mergeColoredParts([
@@ -753,7 +1008,7 @@ export const IslandRenderer = {
     for (let i = 0; i < rockCount; i++) {
       floatingRocks.push({
         angle: (i / rockCount) * Math.PI * 2 + hash2D(i, 1, 91) * 0.4,
-        radius: Math.max(halfW, halfH) + 3.0 + hash2D(i, 2, 91) * 4.5,
+        radius: Math.max(halfW, halfH) + 3.4 + hash2D(i, 2, 91) * 4.5,
         baseY: -2.0 - hash2D(i, 3, 91) * 5.8,
         orbitSpeed: (0.04 + hash2D(i, 4, 91) * 0.05) * (i % 2 === 0 ? 1 : -1),
         bobAmp: 0.35 + hash2D(i, 5, 91) * 0.35,
@@ -764,6 +1019,29 @@ export const IslandRenderer = {
       });
     }
     islandGroup.add(floatingRocksMesh);
+
+    // 5. Mini-islotes satélite orbitando en InstancedMesh (1 draw call)
+    const satGeom = getSatelliteIsletGeometry(islandDef);
+    const satCount = 4;
+    const satelliteIsletsMesh = new THREE.InstancedMesh(satGeom, terrainMat, satCount);
+    satelliteIsletsMesh.name = `SatelliteIslets_${id}`;
+    satelliteIsletsMesh.frustumCulled = false;
+
+    const satelliteIslets = [];
+    for (let i = 0; i < satCount; i++) {
+      satelliteIslets.push({
+        angle: (i / satCount) * Math.PI * 2 + hash2D(i, 1, profile.seed) * 0.6,
+        radius: Math.max(halfW, halfH) + 7.2 + hash2D(i, 2, profile.seed) * 4.8,
+        baseY: -1.4 + hash2D(i, 3, profile.seed) * 3.6,
+        orbitSpeed: (0.025 + hash2D(i, 4, profile.seed) * 0.025) * (i % 2 === 0 ? 1 : -1),
+        bobAmp: 0.45 + hash2D(i, 5, profile.seed) * 0.3,
+        bobFreq: 0.55 + hash2D(i, 6, profile.seed) * 0.4,
+        rotSpeed: 0.14 + hash2D(i, 7, profile.seed) * 0.18,
+        scale: 0.92 + hash2D(i, 8, profile.seed) * 0.45,
+        phase: hash2D(i, 9, profile.seed) * Math.PI * 2,
+      });
+    }
+    islandGroup.add(satelliteIsletsMesh);
 
     // Contenedor de obstáculos
     const obstaclesGroup = new THREE.Group();
@@ -792,6 +1070,8 @@ export const IslandRenderer = {
       obstacles: new Map(),
       floatingRocksMesh,
       floatingRocks,
+      satelliteIsletsMesh,
+      satelliteIslets,
       overlay,
     };
 
@@ -967,7 +1247,7 @@ export const IslandRenderer = {
   },
 
   /**
-   * Anima rocas flotantes, nubes a la deriva y obstáculos en despeje sin alocar memoria.
+   * Anima rocas flotantes, mini-islotes satélite, nubes a la deriva y obstáculos en despeje sin alocar memoria.
    * @param {number} dt
    */
   update(dt) {
@@ -985,10 +1265,10 @@ export const IslandRenderer = {
       updateCloudsMatrices(_elapsedSec);
     }
 
-    // 2. Mini rocas flotantes orbitando y obstáculos en proceso de despeje
+    // 2. Mini rocas flotantes, mini-islotes satélite y obstáculos en proceso de despeje
     for (const entry of _islands.values()) {
       const rocks = entry.floatingRocks;
-      const mesh = entry.floatingRocksMesh;
+      const rocksMesh = entry.floatingRocksMesh;
       for (let i = 0; i < rocks.length; i++) {
         const r = rocks[i];
         r.angle += r.orbitSpeed * dt;
@@ -1001,9 +1281,29 @@ export const IslandRenderer = {
         _tmpQuat.setFromEuler(_tmpEuler);
         _tmpScale.set(r.scale, r.scale, r.scale);
         _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
-        mesh.setMatrixAt(i, _tmpMat4);
+        rocksMesh.setMatrixAt(i, _tmpMat4);
       }
-      mesh.instanceMatrix.needsUpdate = true;
+      rocksMesh.instanceMatrix.needsUpdate = true;
+
+      const sats = entry.satelliteIslets;
+      const satMesh = entry.satelliteIsletsMesh;
+      if (sats && satMesh) {
+        for (let i = 0; i < sats.length; i++) {
+          const s = sats[i];
+          s.angle += s.orbitSpeed * dt;
+          const x = Math.cos(s.angle) * s.radius;
+          const z = Math.sin(s.angle) * s.radius;
+          const y = s.baseY + Math.sin(_elapsedSec * s.bobFreq + s.phase) * s.bobAmp;
+
+          _tmpPos.set(x, y, z);
+          _tmpEuler.set(0, _elapsedSec * s.rotSpeed + s.phase, 0);
+          _tmpQuat.setFromEuler(_tmpEuler);
+          _tmpScale.set(s.scale, s.scale, s.scale);
+          _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
+          satMesh.setMatrixAt(i, _tmpMat4);
+        }
+        satMesh.instanceMatrix.needsUpdate = true;
+      }
 
       for (const obsMesh of entry.obstacles.values()) {
         if (obsMesh.userData.clearing) {

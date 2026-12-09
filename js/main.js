@@ -9,10 +9,13 @@ import { TimeManager } from './core/TimeManager.js';
 import { SaveManager } from './core/SaveManager.js';
 import { EconomyEngine } from './core/EconomyEngine.js';
 import { IslandEngine } from './core/IslandEngine.js';
+import { DragonEngine } from './core/DragonEngine.js';
+import { BreedingEngine } from './core/BreedingEngine.js';
 
 import { SceneManager } from './render/SceneManager.js';
 import { IslandRenderer } from './render/IslandRenderer.js';
 import { BuildingRenderer } from './render/BuildingRenderer.js';
+import { DragonRenderer } from './render/DragonRenderer.js';
 import { CameraController } from './render/CameraController.js';
 
 import { UIManager } from './ui/UIManager.js';
@@ -21,6 +24,10 @@ import { FloatingIndicators } from './ui/FloatingIndicators.js';
 import { BuildModal } from './ui/BuildModal.js';
 import { BuildingInspectorModal } from './ui/BuildingInspectorModal.js';
 import { OfflineSummaryModal } from './ui/OfflineSummaryModal.js';
+import { BreedingModal } from './ui/BreedingModal.js';
+import { HatcheryModal } from './ui/HatcheryModal.js';
+import { DragonInspectorModal } from './ui/DragonInspectorModal.js';
+import { DragonBookModal } from './ui/DragonBookModal.js';
 
 // Vectores y pool pre-asignados a nivel de módulo (CERO alocaciones en el loop 60 FPS)
 const _anchorWorld = new THREE.Vector3();
@@ -37,6 +44,7 @@ let _isUpdatingPlacement = false;
 let _pendingGoldToastAmount = 0;
 let _goldToastMicrotaskQueued = false;
 let _lastToastBeforeGold = null;
+let _lastMutateReason = '';
 
 const _placementState = {
   active: false,
@@ -247,6 +255,7 @@ function confirmPlacement() {
     if (moved) {
       const state = stateStore.getState();
       BuildingRenderer.syncBuildings(state);
+      DragonRenderer.syncDragons(state);
       UIManager.showToast(
         `${_placementState.name} movido a (${_placementState.gx}, ${_placementState.gz})`,
         'success'
@@ -269,6 +278,7 @@ function confirmPlacement() {
   if (placed) {
     const state = stateStore.getState();
     BuildingRenderer.syncBuildings(state);
+    DragonRenderer.syncDragons(state);
     UIManager.showToast(`¡${_placementState.name} construido!`, 'success');
     exitPlacementMode({ emitEvent: true });
   } else {
@@ -397,13 +407,19 @@ function handleGridTapped(payload) {
   });
 }
 
-function syncHudAndScene(state, { syncIslands = true, syncBuildings = true } = {}) {
+function syncHudAndScene(
+  state,
+  { syncIslands = true, syncBuildings = true, syncDragons = true } = {}
+) {
   if (!state) return;
   if (syncIslands) {
     IslandRenderer.syncIslands(state);
   }
   if (syncBuildings) {
     BuildingRenderer.syncBuildings(state);
+  }
+  if (syncDragons) {
+    DragonRenderer.syncDragons(state);
   }
   HUDController.renderResources(state);
   HUDController.renderIslandSwitcher(state);
@@ -429,28 +445,35 @@ function bindDomainEvents(toastRoot) {
 
   eventBus.on('time:offline_settled', (summary) => {
     const state = stateStore.getState();
-    syncHudAndScene(state, { syncIslands: true, syncBuildings: true });
+    syncHudAndScene(state, { syncIslands: true, syncBuildings: true, syncDragons: true });
     handleOfflineSummary(summary);
   });
 
   eventBus.on('state:loaded', ({ state }) => {
-    syncHudAndScene(state, { syncIslands: true, syncBuildings: true });
+    syncHudAndScene(state, { syncIslands: true, syncBuildings: true, syncDragons: true });
   });
 
   eventBus.on('state:mutated', ({ reason, state }) => {
+    _lastMutateReason = reason || '';
     if (reason === 'time:tick') {
       BuildingRenderer.syncBuildings(state);
       return;
     }
+    const skipIslands =
+      reason === 'time:offline_settled' ||
+      reason === 'dragon:feed' ||
+      reason === 'economy:collect_gold' ||
+      reason === 'economy:collect_all_gold';
     syncHudAndScene(state, {
-      syncIslands: reason !== 'time:offline_settled',
+      syncIslands: !skipIslands,
       syncBuildings: true,
+      syncDragons: true,
     });
   });
 
   eventBus.on('building:placed', () => {
     const state = stateStore.getState();
-    syncHudAndScene(state, { syncIslands: false, syncBuildings: true });
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
     if (UIManager.getActiveModal()?.id === 'build') {
       UIManager.refreshActiveModal();
     }
@@ -458,20 +481,21 @@ function bindDomainEvents(toastRoot) {
 
   eventBus.on('building:upgraded', () => {
     const state = stateStore.getState();
-    syncHudAndScene(state, { syncIslands: false, syncBuildings: true });
-    if (UIManager.getActiveModal()?.id === 'inspector') {
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
+    const activeId = UIManager.getActiveModal()?.id;
+    if (activeId === 'inspector' || activeId === 'breeding' || activeId === 'hatchery') {
       UIManager.refreshActiveModal();
     }
   });
 
   eventBus.on('building:moved', () => {
     const state = stateStore.getState();
-    syncHudAndScene(state, { syncIslands: false, syncBuildings: true });
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
   });
 
   eventBus.on('obstacle:cleared', (payload) => {
     const state = stateStore.getState();
-    syncHudAndScene(state, { syncIslands: true, syncBuildings: false });
+    syncHudAndScene(state, { syncIslands: true, syncBuildings: false, syncDragons: false });
     const active = UIManager.getActiveModal();
     if (active?.id === 'inspector') {
       if (active.props?.obstacleUid && active.props.obstacleUid === payload?.obstacleUid) {
@@ -487,7 +511,7 @@ function bindDomainEvents(toastRoot) {
     if (payload?.islandId) {
       _activeIslandId = payload.islandId;
     }
-    syncHudAndScene(state, { syncIslands: true, syncBuildings: true });
+    syncHudAndScene(state, { syncIslands: true, syncBuildings: true, syncDragons: true });
     if (payload?.islandId) {
       CameraController.focusIsland(payload.islandId);
     }
@@ -530,9 +554,42 @@ function bindDomainEvents(toastRoot) {
     }
   });
 
+  eventBus.on('dragon:fed', (payload) => {
+    const state = stateStore.getState();
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
+    if (payload?.dragonUid) {
+      DragonRenderer.playFeedEffect(payload.dragonUid);
+    }
+    // No destruir dragon_inspector con refreshActiveModal(): se actualiza in-place para preservar press-and-hold
+    const activeId = UIManager.getActiveModal()?.id;
+    if (activeId === 'dragon_book' || activeId === 'breeding') {
+      UIManager.refreshActiveModal();
+    }
+  });
+
+  eventBus.on('dragon:assigned', () => {
+    const state = stateStore.getState();
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
+  });
+
+  eventBus.on('breeding:started', () => {
+    const state = stateStore.getState();
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
+  });
+
+  eventBus.on('egg:moved_to_hatchery', () => {
+    const state = stateStore.getState();
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
+  });
+
+  eventBus.on('egg:hatched', () => {
+    const state = stateStore.getState();
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: true, syncDragons: true });
+  });
+
   eventBus.on('player:level_up', (payload) => {
     const state = stateStore.getState();
-    syncHudAndScene(state, { syncIslands: false, syncBuildings: false });
+    syncHudAndScene(state, { syncIslands: false, syncBuildings: false, syncDragons: false });
     const level = payload?.newLevel || state?.player?.level || 2;
     const gems = Math.floor(Number(payload?.gemsReward) || 0);
     const gemLabel = gems > 0 ? ` (+${gems} 💎)` : '';
@@ -544,11 +601,35 @@ function bindDomainEvents(toastRoot) {
     }
   });
 
-  eventBus.on('time:timer_completed', () => {
+  eventBus.on('time:timer_completed', (payload) => {
     const state = stateStore.getState();
-    syncHudAndScene(state, { syncIslands: true, syncBuildings: true });
-    if (UIManager.getActiveModal()?.id === 'inspector') {
-      UIManager.refreshActiveModal();
+    syncHudAndScene(state, { syncIslands: true, syncBuildings: true, syncDragons: true });
+
+    const isExplicitSkip =
+      _lastMutateReason === 'breeding:skip' || _lastMutateReason === 'hatchery:skip_egg';
+    _lastMutateReason = '';
+
+    if (!isExplicitSkip) {
+      if (payload?.kind === 'breeding') {
+        UIManager.showToast('🥚 ¡Crianza terminada! Tu huevo está listo para recoger.', 'success', 3400);
+      } else if (payload?.kind === 'egg') {
+        UIManager.showToast('🐣 ¡Huevo listo para eclosionar en la Incubadora!', 'success', 3400);
+      }
+
+      const activeId = UIManager.getActiveModal()?.id;
+      if (activeId === 'inspector') {
+        UIManager.refreshActiveModal();
+      } else if (
+        activeId === 'breeding' &&
+        (payload?.kind === 'breeding' || payload?.kind === 'upgrade')
+      ) {
+        UIManager.refreshActiveModal();
+      } else if (
+        activeId === 'hatchery' &&
+        (payload?.kind === 'egg' || payload?.kind === 'breeding' || payload?.kind === 'upgrade')
+      ) {
+        UIManager.refreshActiveModal();
+      }
     }
   });
 }
@@ -590,6 +671,7 @@ function bootstrap() {
   const { scene, camera } = sceneCtx;
   IslandRenderer.init(scene);
   BuildingRenderer.init(scene, IslandRenderer);
+  DragonRenderer.init(scene, IslandRenderer, BuildingRenderer);
   CameraController.init(camera, canvas, {
     islandRenderer: IslandRenderer,
     buildingRenderer: BuildingRenderer,
@@ -605,6 +687,10 @@ function bootstrap() {
   UIManager.registerModal('build', BuildModal.render);
   UIManager.registerModal('inspector', BuildingInspectorModal.render);
   UIManager.registerModal('offline', OfflineSummaryModal.render);
+  UIManager.registerModal('breeding', BreedingModal.render);
+  UIManager.registerModal('hatchery', HatcheryModal.render);
+  UIManager.registerModal('dragon_inspector', DragonInspectorModal.render);
+  UIManager.registerModal('dragon_book', DragonBookModal.render);
 
   // d) Inicializar HUDController y FloatingIndicators
   HUDController.init(hudRoot, {
@@ -637,6 +723,16 @@ function bootstrap() {
         UIManager.showToast('No hay oro listo para recolectar', 'info');
       }
     },
+    onOpenBreeding() {
+      const centers = BreedingEngine.getBreedingCenters();
+      UIManager.openModal('breeding', centers[0] ? { centerUid: centers[0].uid } : {});
+    },
+    onOpenHatchery() {
+      UIManager.openModal('hatchery');
+    },
+    onOpenDragonBook() {
+      UIManager.openModal('dragon_book');
+    },
     onCenterIsland(islandId) {
       CameraController.focusIsland(islandId || _activeIslandId);
     },
@@ -654,13 +750,14 @@ function bootstrap() {
 
   // f) Sincronizar escena 3D, cámara, HUD, timers, loop 60 FPS y ocultar splash
   const initialState = stateStore.getState();
-  syncHudAndScene(initialState, { syncIslands: true, syncBuildings: true });
+  syncHudAndScene(initialState, { syncIslands: true, syncBuildings: true, syncDragons: true });
   CameraController.focusIsland(_activeIslandId);
   HUDController.updatePerfBadge(SceneManager.getPerformanceStats());
 
   SceneManager.registerUpdatable((dt) => {
     IslandRenderer.update(dt);
     BuildingRenderer.update(dt);
+    DragonRenderer.update(dt);
     CameraController.update(dt);
     updateFloatingProjections(camera, stateStore.getState());
 
@@ -686,6 +783,11 @@ function bootstrap() {
   }
   if (splashEl) {
     splashEl.hidden = true;
+  }
+
+  // Referencia de verificación de motores activos
+  if (typeof DragonEngine.getAllDragons !== 'function') {
+    console.warn('[main] DragonEngine incompleto');
   }
 }
 

@@ -11,6 +11,7 @@ let toastRootEl = null;
 let activeModal = null;
 let initialized = false;
 let unsubPlacement = null;
+let pointerDownInsideCard = false;
 
 function resolveRoots(options = {}) {
   if (typeof document === 'undefined') return;
@@ -27,14 +28,24 @@ function resolveRoots(options = {}) {
   }
 }
 
+function handleModalRootPointerDown(event) {
+  if (!modalRootEl) return;
+  pointerDownInsideCard = event.target !== modalRootEl;
+}
+
 function handleModalRootClick(event) {
   if (!modalRootEl) return;
   const target = event.target;
+  const wasInside = pointerDownInsideCard;
+  pointerDownInsideCard = false;
+
   if (target === modalRootEl) {
-    closeModal();
+    if (!wasInside) {
+      closeModal();
+    }
     return;
   }
-  if (target instanceof Element) {
+  if (typeof Element !== 'undefined' && target instanceof Element) {
     const closeTrigger = target.closest('[data-action="close-modal"], [data-modal-close]');
     if (closeTrigger && modalRootEl.contains(closeTrigger)) {
       closeModal();
@@ -52,7 +63,7 @@ function normalizeModalContent(rendered) {
   if (rendered == null) return null;
 
   if (typeof Node !== 'undefined' && rendered instanceof Node) {
-    if (rendered instanceof Element && rendered.classList.contains('modal-card')) {
+    if (typeof Element !== 'undefined' && rendered instanceof Element && rendered.classList.contains('modal-card')) {
       return rendered;
     }
     const card = document.createElement('div');
@@ -100,7 +111,7 @@ function mountModal(modalId, props, preserveScroll = false) {
   }
 
   let prevScrollTop = 0;
-  if (preserveScroll) {
+  if (preserveScroll && typeof modalRootEl.querySelector === 'function') {
     const prevBody = modalRootEl.querySelector('.modal-body');
     if (prevBody) prevScrollTop = prevBody.scrollTop;
   }
@@ -116,9 +127,34 @@ function mountModal(modalId, props, preserveScroll = false) {
   modalRootEl.hidden = false;
   activeModal = { id: modalId, props };
 
-  if (preserveScroll && prevScrollTop > 0) {
-    const nextBody = modalRootEl.querySelector('.modal-body');
-    if (nextBody) nextBody.scrollTop = prevScrollTop;
+  const nextBody = typeof modalRootEl.querySelector === 'function'
+    ? modalRootEl.querySelector('.modal-body')
+    : null;
+
+  if (preserveScroll) {
+    if (nextBody && prevScrollTop > 0) {
+      nextBody.scrollTop = prevScrollTop;
+    }
+  } else {
+    if (nextBody) {
+      nextBody.scrollTop = 0;
+    }
+    if (typeof modalRootEl.scrollTop === 'number') {
+      modalRootEl.scrollTop = 0;
+    }
+    if (typeof card.setAttribute === 'function') {
+      card.setAttribute('tabindex', '-1');
+    }
+    if (card.style) {
+      card.style.outline = 'none';
+    }
+    if (typeof card.focus === 'function') {
+      try {
+        card.focus({ preventScroll: true });
+      } catch {
+        card.focus();
+      }
+    }
   }
 
   return true;
@@ -129,6 +165,7 @@ function init({ modalRoot, toastRoot } = {}) {
 
   if (!initialized && typeof document !== 'undefined') {
     if (modalRootEl) {
+      modalRootEl.addEventListener('pointerdown', handleModalRootPointerDown);
       modalRootEl.addEventListener('click', handleModalRootClick);
     }
     document.addEventListener('keydown', handleDocumentKeyDown);
@@ -139,7 +176,9 @@ function init({ modalRoot, toastRoot } = {}) {
     });
     initialized = true;
   } else if (modalRootEl) {
+    modalRootEl.removeEventListener('pointerdown', handleModalRootPointerDown);
     modalRootEl.removeEventListener('click', handleModalRootClick);
+    modalRootEl.addEventListener('pointerdown', handleModalRootPointerDown);
     modalRootEl.addEventListener('click', handleModalRootClick);
   }
 }
@@ -151,6 +190,9 @@ function registerModal(id, rendererFn) {
 
 function openModal(modalId, props = {}) {
   resolveRoots();
+  if (!registry.has(modalId)) {
+    return false;
+  }
   if (activeModal) {
     closeModal();
   }
@@ -160,6 +202,7 @@ function openModal(modalId, props = {}) {
 function closeModal() {
   resolveRoots();
   activeModal = null;
+  pointerDownInsideCard = false;
   if (modalRootEl) {
     modalRootEl.replaceChildren();
     modalRootEl.hidden = true;

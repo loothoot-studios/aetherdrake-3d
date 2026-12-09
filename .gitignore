@@ -17,6 +17,8 @@ Thumbs.db
 .local/
 .pyenv/
 .config/
+.gitconfig
+aetherdrake-phase1.zip
 node_modules/
 *.log
 tmp/

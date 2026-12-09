@@ -102,6 +102,69 @@ function computeIndicatorSpec(uid, state) {
       };
     }
 
+    if (building.type === 'breeding' && building.breedingJob) {
+      if (TimeManager.isFinished(building.breedingJob)) {
+        return {
+          mode: 'harvest',
+          actionKind: 'breeding-ready',
+          icon: '🥚',
+          label: '¡Listo!',
+          interactive: true,
+          ariaLabel: 'Crianza lista: abrir Centro de Crianza',
+        };
+      }
+      const rem = TimeManager.getRemainingMs(building.breedingJob);
+      return {
+        mode: 'timer',
+        actionKind: null,
+        icon: '🥚',
+        label: formatShortTimer(rem),
+        interactive: false,
+        ariaLabel: `Crianza restante: ${formatShortTimer(rem)}`,
+      };
+    }
+
+    if (building.type === 'hatchery') {
+      const eggs = Array.isArray(state.hatchery?.eggs) ? state.hatchery.eggs : [];
+      if (eggs.length > 0) {
+        let hasReady = false;
+        let minRem = Infinity;
+        for (let i = 0; i < eggs.length; i++) {
+          const egg = eggs[i];
+          if (!egg) continue;
+          if (TimeManager.isFinished(egg)) {
+            hasReady = true;
+            break;
+          }
+          const rem = TimeManager.getRemainingMs(egg);
+          if (rem < minRem) minRem = rem;
+        }
+
+        if (hasReady) {
+          return {
+            mode: 'harvest',
+            actionKind: 'hatchery-ready',
+            icon: '🐣',
+            label: '¡Eclosionar!',
+            interactive: true,
+            ariaLabel: 'Huevo listo: abrir Torre de Incubación',
+          };
+        }
+
+        if (Number.isFinite(minRem)) {
+          return {
+            mode: 'timer',
+            actionKind: null,
+            icon: '🐣',
+            label: formatShortTimer(minRem),
+            interactive: false,
+            ariaLabel: `Incubación restante: ${formatShortTimer(minRem)}`,
+          };
+        }
+      }
+      return null;
+    }
+
     return null;
   }
 
@@ -144,6 +207,16 @@ function handleIndicatorClick(entry, event) {
         'success'
       );
     }
+    return;
+  }
+
+  if (entry.actionKind === 'breeding-ready') {
+    UIManager.openModal('breeding', { centerUid: entry.uid });
+    return;
+  }
+
+  if (entry.actionKind === 'hatchery-ready') {
+    UIManager.openModal('hatchery');
   }
 }
 

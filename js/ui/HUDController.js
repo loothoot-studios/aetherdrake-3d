@@ -1,8 +1,10 @@
 import { ISLAND_DEFS, getIslandDef } from '../data/islands.js';
 import { getBuildingDef } from '../data/buildings.js';
+import { getAllSpecies } from '../data/dragons.js';
 import { getXpForNextLevel } from '../data/progression.js';
 import { eventBus } from '../core/EventBus.js';
 import { stateStore } from '../core/StateStore.js';
+import { TimeManager } from '../core/TimeManager.js';
 import { EconomyEngine } from '../core/EconomyEngine.js';
 import { UIManager } from './UIManager.js';
 
@@ -24,7 +26,9 @@ const refs = {
   perfBadge: null,
   actionDock: null,
   collectBadge: null,
-  centerIslandLabel: null,
+  breedingBadge: null,
+  hatcheryBadge: null,
+  bookBadge: null,
   placementBar: null,
   placementModeTag: null,
   placementName: null,
@@ -76,6 +80,35 @@ function getReadyGoldTotal(state) {
     }
   }
   return total;
+}
+
+function createDockButton({ action, icon, label, extraClass = '', withBadge = false }) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = `hud-dock-btn${extraClass ? ` ${extraClass}` : ''}`;
+  btn.setAttribute('data-action', action);
+
+  const iconEl = document.createElement('span');
+  iconEl.className = 'hud-dock-icon';
+  iconEl.setAttribute('aria-hidden', 'true');
+  iconEl.textContent = icon;
+
+  const labelEl = document.createElement('span');
+  labelEl.className = 'hud-dock-label';
+  labelEl.textContent = label;
+
+  btn.appendChild(iconEl);
+  btn.appendChild(labelEl);
+
+  let badgeEl = null;
+  if (withBadge) {
+    badgeEl = document.createElement('span');
+    badgeEl.className = 'hud-dock-badge';
+    badgeEl.hidden = true;
+    btn.appendChild(badgeEl);
+  }
+
+  return { btn, badgeEl };
 }
 
 function buildHudDom() {
@@ -242,52 +275,47 @@ function buildHudDom() {
   placementBar.appendChild(pStatusRow);
   placementBar.appendChild(pActionsRow);
 
-  // Dock inferior táctil
+  // Dock inferior táctil de 5 botones (360px-390px compatible)
   const actionDock = document.createElement('div');
-  actionDock.className = 'hud-action-dock';
+  actionDock.className = 'hud-action-dock hud-action-dock--5';
 
-  const buildBtn = document.createElement('button');
-  buildBtn.type = 'button';
-  buildBtn.className = 'hud-dock-btn hud-dock-btn--primary';
-  buildBtn.setAttribute('data-action', 'open-build');
-  buildBtn.innerHTML =
-    '<span class="hud-dock-icon" aria-hidden="true">🏗️</span><span class="hud-dock-label">Construir</span>';
+  const buildDock = createDockButton({
+    action: 'open-build',
+    icon: '🏗️',
+    label: 'Construir',
+    extraClass: 'hud-dock-btn--primary',
+  });
+  const collectDock = createDockButton({
+    action: 'collect-all',
+    icon: '🪙',
+    label: 'Recolectar',
+    extraClass: 'hud-dock-btn--collect',
+    withBadge: true,
+  });
+  const breedingDock = createDockButton({
+    action: 'open-breeding',
+    icon: '🥚',
+    label: 'Crianza',
+    withBadge: true,
+  });
+  const hatcheryDock = createDockButton({
+    action: 'open-hatchery',
+    icon: '🐣',
+    label: 'Incubadora',
+    withBadge: true,
+  });
+  const bookDock = createDockButton({
+    action: 'open-dragon-book',
+    icon: '📖',
+    label: 'Libro',
+    withBadge: true,
+  });
 
-  const collectBtn = document.createElement('button');
-  collectBtn.type = 'button';
-  collectBtn.className = 'hud-dock-btn hud-dock-btn--collect';
-  collectBtn.setAttribute('data-action', 'collect-all');
-  const collectIcon = document.createElement('span');
-  collectIcon.className = 'hud-dock-icon';
-  collectIcon.setAttribute('aria-hidden', 'true');
-  collectIcon.textContent = '🪙';
-  const collectLabel = document.createElement('span');
-  collectLabel.className = 'hud-dock-label';
-  collectLabel.textContent = 'Recolectar';
-  const collectBadge = document.createElement('span');
-  collectBadge.className = 'hud-dock-badge';
-  collectBadge.hidden = true;
-  collectBtn.appendChild(collectIcon);
-  collectBtn.appendChild(collectLabel);
-  collectBtn.appendChild(collectBadge);
-
-  const centerBtn = document.createElement('button');
-  centerBtn.type = 'button';
-  centerBtn.className = 'hud-dock-btn';
-  centerBtn.setAttribute('data-action', 'center-island');
-  const centerIcon = document.createElement('span');
-  centerIcon.className = 'hud-dock-icon';
-  centerIcon.setAttribute('aria-hidden', 'true');
-  centerIcon.textContent = '🏝️';
-  const centerLabel = document.createElement('span');
-  centerLabel.className = 'hud-dock-label';
-  centerLabel.textContent = 'Isla Alba';
-  centerBtn.appendChild(centerIcon);
-  centerBtn.appendChild(centerLabel);
-
-  actionDock.appendChild(buildBtn);
-  actionDock.appendChild(collectBtn);
-  actionDock.appendChild(centerBtn);
+  actionDock.appendChild(buildDock.btn);
+  actionDock.appendChild(collectDock.btn);
+  actionDock.appendChild(breedingDock.btn);
+  actionDock.appendChild(hatcheryDock.btn);
+  actionDock.appendChild(bookDock.btn);
 
   bottomArea.appendChild(placementBar);
   bottomArea.appendChild(actionDock);
@@ -305,8 +333,10 @@ function buildHudDom() {
   refs.islandSwitcher = islandSwitcher;
   refs.perfBadge = perfBadge;
   refs.actionDock = actionDock;
-  refs.collectBadge = collectBadge;
-  refs.centerIslandLabel = centerLabel;
+  refs.collectBadge = collectDock.badgeEl;
+  refs.breedingBadge = breedingDock.badgeEl;
+  refs.hatcheryBadge = hatcheryDock.badgeEl;
+  refs.bookBadge = bookDock.badgeEl;
   refs.placementBar = placementBar;
   refs.placementModeTag = pModeTag;
   refs.placementName = pName;
@@ -320,7 +350,7 @@ function buildHudDom() {
 
 function handleHudClick(event) {
   const target = event.target;
-  if (!(target instanceof Element)) return;
+  if (typeof Element !== 'undefined' && !(target instanceof Element)) return;
 
   const islandBtn = target.closest('[data-island-id]');
   if (islandBtn) {
@@ -334,6 +364,8 @@ function handleHudClick(event) {
       renderActionDock(stateStore.getState());
       if (typeof rootHandlers.onSelectIsland === 'function') {
         rootHandlers.onSelectIsland(islandId);
+      } else if (typeof rootHandlers.onCenterIsland === 'function') {
+        rootHandlers.onCenterIsland(islandId);
       } else if (typeof rootHandlers.onFocusIsland === 'function') {
         rootHandlers.onFocusIsland(islandId);
       }
@@ -372,6 +404,33 @@ function handleHudClick(event) {
       } else {
         UIManager.showToast('No hay oro listo para recolectar', 'info');
       }
+    }
+    return;
+  }
+
+  if (action === 'open-breeding') {
+    if (typeof rootHandlers.onOpenBreeding === 'function') {
+      rootHandlers.onOpenBreeding();
+    } else {
+      UIManager.openModal('breeding');
+    }
+    return;
+  }
+
+  if (action === 'open-hatchery') {
+    if (typeof rootHandlers.onOpenHatchery === 'function') {
+      rootHandlers.onOpenHatchery();
+    } else {
+      UIManager.openModal('hatchery');
+    }
+    return;
+  }
+
+  if (action === 'open-dragon-book') {
+    if (typeof rootHandlers.onOpenDragonBook === 'function') {
+      rootHandlers.onOpenDragonBook();
+    } else {
+      UIManager.openModal('dragon_book');
     }
     return;
   }
@@ -441,6 +500,21 @@ function init(rootEl, handlers = {}) {
     }),
     eventBus.on('island:unlocked', () => {
       renderIslandSwitcher(stateStore.getState());
+    }),
+    eventBus.on('breeding:started', () => {
+      renderActionDock(stateStore.getState());
+    }),
+    eventBus.on('egg:moved_to_hatchery', () => {
+      renderActionDock(stateStore.getState());
+    }),
+    eventBus.on('egg:hatched', () => {
+      renderActionDock(stateStore.getState());
+    }),
+    eventBus.on('dragon:fed', () => {
+      renderActionDock(stateStore.getState());
+    }),
+    eventBus.on('time:timer_completed', () => {
+      renderActionDock(stateStore.getState());
     })
   );
 
@@ -520,9 +594,69 @@ function renderActionDock(state) {
     }
   }
 
-  if (refs.centerIslandLabel) {
-    const islandDef = getIslandDef(activeIslandId);
-    refs.centerIslandLabel.textContent = islandDef?.name || 'Isla Alba';
+  if (refs.breedingBadge) {
+    let activeCount = 0;
+    let readyCount = 0;
+    const buildings = s?.buildings || {};
+    for (const b of Object.values(buildings)) {
+      if (b && b.type === 'breeding' && b.breedingJob) {
+        activeCount += 1;
+        if (TimeManager.isFinished(b.breedingJob)) {
+          readyCount += 1;
+        }
+      }
+    }
+
+    if (readyCount > 0) {
+      refs.breedingBadge.textContent = readyCount > 1 ? `${readyCount}!` : '!';
+      refs.breedingBadge.style.backgroundColor = 'var(--accent-food)';
+      refs.breedingBadge.hidden = false;
+    } else if (activeCount > 0) {
+      refs.breedingBadge.textContent = '⏳';
+      refs.breedingBadge.style.backgroundColor = 'var(--accent-gold)';
+      refs.breedingBadge.hidden = false;
+    } else {
+      refs.breedingBadge.hidden = true;
+    }
+  }
+
+  if (refs.hatcheryBadge) {
+    const eggs = Array.isArray(s?.hatchery?.eggs) ? s.hatchery.eggs : [];
+    const readyEggs = eggs.filter((e) => e && TimeManager.isFinished(e)).length;
+    if (readyEggs > 0) {
+      refs.hatcheryBadge.textContent = readyEggs > 1 ? `${readyEggs}!` : '!';
+      refs.hatcheryBadge.style.backgroundColor = 'var(--accent-food)';
+      refs.hatcheryBadge.hidden = false;
+    } else if (eggs.length > 0) {
+      refs.hatcheryBadge.textContent = String(eggs.length);
+      refs.hatcheryBadge.style.backgroundColor = 'var(--accent-gems)';
+      refs.hatcheryBadge.hidden = false;
+    } else {
+      refs.hatcheryBadge.hidden = true;
+    }
+  }
+
+  if (refs.bookBadge) {
+    const allSpecies = getAllSpecies();
+    const discoveredSet = new Set(
+      Array.isArray(s?.codex?.discoveredSpecies) ? s.codex.discoveredSpecies : []
+    );
+    const claimedSet = new Set(
+      Array.isArray(s?.codex?.claimedRewards) ? s.codex.claimedRewards : []
+    );
+    let discoveredCount = 0;
+    let hasUnclaimed = false;
+    for (const sp of allSpecies) {
+      if (discoveredSet.has(sp.id)) {
+        discoveredCount += 1;
+        if (!claimedSet.has(sp.id)) {
+          hasUnclaimed = true;
+        }
+      }
+    }
+    refs.bookBadge.textContent = `${discoveredCount}/${allSpecies.length}`;
+    refs.bookBadge.style.backgroundColor = hasUnclaimed ? 'var(--accent-gold)' : '#cbd5e1';
+    refs.bookBadge.hidden = false;
   }
 }
 

@@ -135,12 +135,16 @@ function computeGoldReady(state) {
 
 function settleTimersOnState(state, currentNow) {
   const completedCrops = [];
+  const completedBreedings = [];
+  const completedEggs = [];
   const completedUpgrades = [];
   const completedObstacles = [];
   let cropsFinished = 0;
+  let breedingsFinished = 0;
+  let eggsReady = 0;
   let totalXp = 0;
 
-  // Granjas y mejoras de edificios
+  // Granjas, centros de cría y mejoras de edificios
   const buildings = state.buildings || {};
   for (const b of Object.values(buildings)) {
     if (!b) continue;
@@ -150,6 +154,19 @@ function settleTimersOnState(state, currentNow) {
       if (!b.crop.notified) {
         b.crop.notified = true;
         completedCrops.push(b.uid);
+      }
+    }
+
+    if (
+      b.type === 'breeding' &&
+      b.breedingJob &&
+      typeof b.breedingJob.endsAt === 'number' &&
+      currentNow >= b.breedingJob.endsAt
+    ) {
+      breedingsFinished += 1;
+      if (!b.breedingJob.notified) {
+        b.breedingJob.notified = true;
+        completedBreedings.push(b.uid);
       }
     }
 
@@ -163,6 +180,18 @@ function settleTimersOnState(state, currentNow) {
       b.upgradeTimer = null;
       totalXp += xpReward;
       completedUpgrades.push({ building: b, xpReward });
+    }
+  }
+
+  // Huevos en Torre de Incubación
+  const eggs = Array.isArray(state.hatchery?.eggs) ? state.hatchery.eggs : [];
+  for (const egg of eggs) {
+    if (egg && typeof egg.endsAt === 'number' && currentNow >= egg.endsAt) {
+      eggsReady += 1;
+      if (!egg.notified) {
+        egg.notified = true;
+        completedEggs.push(egg.uid);
+      }
     }
   }
 
@@ -186,9 +215,13 @@ function settleTimersOnState(state, currentNow) {
 
   return {
     completedCrops,
+    completedBreedings,
+    completedEggs,
     completedUpgrades,
     completedObstacles,
     cropsFinished,
+    breedingsFinished,
+    eggsReady,
     totalXp,
     levelResult,
   };
@@ -199,6 +232,14 @@ function emitPostSettleEvents(state, settled, emitCropTimerEvents = true) {
     for (const buildingUid of settled.completedCrops) {
       eventBus.emit('time:timer_completed', { kind: 'crop', targetUid: buildingUid });
     }
+  }
+
+  for (const centerUid of settled.completedBreedings) {
+    eventBus.emit('time:timer_completed', { kind: 'breeding', targetUid: centerUid });
+  }
+
+  for (const eggUid of settled.completedEggs) {
+    eventBus.emit('time:timer_completed', { kind: 'egg', targetUid: eggUid });
   }
 
   for (const upg of settled.completedUpgrades) {
@@ -349,8 +390,8 @@ export const TimeManager = {
       goldGenerated: Math.floor(goldResult.goldGenerated),
       goldReady: goldResult.goldReady,
       cropsFinished: settled.cropsFinished,
-      breedingsFinished: 0,
-      eggsReady: 0,
+      breedingsFinished: settled.breedingsFinished,
+      eggsReady: settled.eggsReady,
       energyGained,
     };
 
